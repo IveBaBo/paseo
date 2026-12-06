@@ -147,6 +147,23 @@ describe("Markdown WYSIWYG preview (browser)", () => {
     });
   });
 
+  it("scrolls a long document inside the panel", async () => {
+    const longDocument = `# Title\n\n${Array.from(
+      { length: 120 },
+      (_, index) => `Paragraph ${index + 1} of the long document.`,
+    ).join("\n\n")}\n`;
+    await mountPanel(longDocument);
+
+    const prose = await proseElement();
+    expect(prose.scrollHeight).toBeGreaterThan(prose.clientHeight);
+
+    prose.scrollTo({ top: 400 });
+    await vi.waitFor(() => expect(prose.scrollTop).toBeGreaterThan(0), {
+      timeout: 2000,
+      interval: 50,
+    });
+  });
+
   it("renders a file too large to edit without the editable surface", async () => {
     const host = await mountPanel(`# Big\n\n${"#".repeat(1024 * 1024 + 1024)}\n`);
 

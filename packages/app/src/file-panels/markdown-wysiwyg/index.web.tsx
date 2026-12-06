@@ -97,6 +97,15 @@ const ThemedStyleTag = withUnistyles(StyleTag, (theme: Theme) => ({ theme }));
 function wysiwygCss(theme: Theme) {
   const root = `[data-testid="markdown-wysiwyg"]`;
   return `
+/* Milkdown mounts through two wrapper divs (an outer [data-milkdown-root], an inner .milkdown);
+ * both must pass the flex height chain down, or the editor grows past the panel instead of
+ * scrolling inside it. */
+${root} [data-milkdown-root],
+${root} .milkdown {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 ${root} .ProseMirror {
   flex: 1;
   min-height: 0;
