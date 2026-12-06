@@ -1,16 +1,87 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Editor, defaultValueCtx, rootCtx } from "@milkdown/core";
+import { commandsCtx, defaultValueCtx, Editor, rootCtx } from "@milkdown/core";
+import { history } from "@milkdown/plugin-history";
 import { listener, listenerCtx } from "@milkdown/plugin-listener";
-import { gfm } from "@milkdown/preset-gfm";
-import { commonmark } from "@milkdown/preset-commonmark";
+import {
+  commonmark,
+  createCodeBlockCommand,
+  toggleLinkCommand,
+  turnIntoTextCommand,
+  wrapInBlockquoteCommand,
+  wrapInBulletListCommand,
+  wrapInHeadingCommand,
+} from "@milkdown/preset-commonmark";
+import { gfm, insertTableCommand } from "@milkdown/preset-gfm";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
-import { replaceAll } from "@milkdown/utils";
+import { $useKeymap, replaceAll } from "@milkdown/utils";
 import { withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import type { TextFilePreviewProps } from "@/file-panels/source/panel";
 import { MarkdownReadonlyPreview } from "./readonly";
 
 const FRAME_STYLE = { flex: 1, minHeight: 0, display: "flex" } as const;
+
+const TABLE_ROWS = 3;
+const TABLE_COLS = 3;
+const LINK_HREF_PLACEHOLDER = "";
+
+/**
+ * Typora-style shortcuts over the preset commands. Undo/redo and Bold/Italic/`InlineCode` come
+ * from the history plugin and the presets' own defaults (Mod-z, Shift-Mod-z, Mod-y, Mod-b,
+ * Mod-i, Mod-e); Underline (Typora Cmd+U) has no Markdown syntax and stays unbound.
+ */
+const typoraKeymap = $useKeymap("typoraKeymap", {
+  Link: {
+    shortcuts: "Mod-k",
+    command: (ctx) => () =>
+      ctx.get(commandsCtx).call(toggleLinkCommand.key, { href: LINK_HREF_PLACEHOLDER }),
+  },
+  H1: {
+    shortcuts: "Mod-1",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 1),
+  },
+  H2: {
+    shortcuts: "Mod-2",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 2),
+  },
+  H3: {
+    shortcuts: "Mod-3",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 3),
+  },
+  H4: {
+    shortcuts: "Mod-4",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 4),
+  },
+  H5: {
+    shortcuts: "Mod-5",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 5),
+  },
+  H6: {
+    shortcuts: "Mod-6",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 6),
+  },
+  Body: {
+    shortcuts: "Mod-0",
+    command: (ctx) => () => ctx.get(commandsCtx).call(turnIntoTextCommand.key),
+  },
+  CodeBlock: {
+    shortcuts: "Shift-Mod-k",
+    command: (ctx) => () => ctx.get(commandsCtx).call(createCodeBlockCommand.key),
+  },
+  Blockquote: {
+    shortcuts: "Shift-Mod-q",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInBlockquoteCommand.key),
+  },
+  BulletList: {
+    shortcuts: "Shift-Mod-l",
+    command: (ctx) => () => ctx.get(commandsCtx).call(wrapInBulletListCommand.key),
+  },
+  Table: {
+    shortcuts: "Mod-t",
+    command: (ctx) => () =>
+      ctx.get(commandsCtx).call(insertTableCommand.key, { row: TABLE_ROWS, col: TABLE_COLS }),
+  },
+});
 
 // The bare typographic floor the editor needs to read as a document; colors and spacing come from
 // the theme, these are the prose conventions a rendered document implies.
@@ -69,14 +140,18 @@ function WysiwygMarkdown({ value, onChange }: { value: string; onChange(text: st
       })
       .use(commonmark)
       .use(gfm)
-      .use(listener),
+      .use(listener)
+      .use(history)
+      .use(typoraKeymap),
   );
 
   useEffect(() => {
     if (loading) return;
     if (value === lastEmitted.current) return;
     lastEmitted.current = value;
-    get()?.action(replaceAll(value));
+    // flush=true replaces the whole editor state, so an external change (a reload, a conflict
+    // resolved, an edit made in Source) never lands on the undo stack.
+    get()?.action(replaceAll(value, true));
   }, [value, loading, get]);
 
   return (

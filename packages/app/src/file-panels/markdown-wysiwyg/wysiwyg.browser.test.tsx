@@ -102,6 +102,11 @@ async function sourceElement(): Promise<HTMLElement> {
   });
 }
 
+function someText(host: HTMLElement, selector: string, needle: string): boolean {
+  const elements = Array.from(host.querySelectorAll(selector));
+  return elements.some((el) => (el.textContent ?? "").includes(needle));
+}
+
 describe("Markdown WYSIWYG preview (browser)", () => {
   it("edits the rendered document and autosaves the Markdown to the file", async () => {
     await mountPanel("# Title\n\nFirst paragraph.\n");
@@ -159,6 +164,45 @@ describe("Markdown WYSIWYG preview (browser)", () => {
 
     prose.scrollTo({ top: 400 });
     await vi.waitFor(() => expect(prose.scrollTop).toBeGreaterThan(0), {
+      timeout: 2000,
+      interval: 50,
+    });
+  });
+
+  it("binds Typora-style shortcuts: bold, heading, and undo", async () => {
+    await mountPanel("# Title\n\nPlain words.\n");
+
+    const prose = await proseElement();
+    await page.elementLocator(prose).click();
+    // Mod-a selects the document, then Mod-b bolds it.
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+    await vi.waitFor(() => expect(someText(prose, "strong", "Plain words.")).toBe(true), {
+      timeout: 2000,
+      interval: 50,
+    });
+
+    // Undo removes the bold and restores the paragraph.
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+    await vi.waitFor(
+      () => {
+        expect(prose.querySelector("strong")).toBeNull();
+        expect(queryEl(container!, "[data-testid='markdown-wysiwyg'] p").textContent).toContain(
+          "Plain words.",
+        );
+      },
+      { timeout: 2000, interval: 50 },
+    );
+
+    // Mod-1 turns the paragraph into a heading; undo returns it.
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    await userEvent.keyboard("{ControlOrMeta>}1{/ControlOrMeta}");
+    await vi.waitFor(() => expect(someText(prose, "h1", "Plain words.")).toBe(true), {
+      timeout: 2000,
+      interval: 50,
+    });
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+    await vi.waitFor(() => expect(someText(prose, "h1", "Plain words.")).toBe(false), {
       timeout: 2000,
       interval: 50,
     });

@@ -64,6 +64,7 @@
     "@marijn/find-cluster-break": "^1.0.2",
     "@mattermost/react-native-paste-input": "2.0.1",
     "@milkdown/core": "^7.23.1",
+    "@milkdown/plugin-history": "^7.23.1",
     "@milkdown/plugin-listener": "^7.23.1",
     "@milkdown/preset-commonmark": "^7.23.1",
     "@milkdown/preset-gfm": "^7.23.1",
