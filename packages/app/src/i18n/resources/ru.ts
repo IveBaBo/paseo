@@ -2528,8 +2528,6 @@ export const ru: TranslationResources = {
         reload: "Перезагрузить",
         reloadTitle: "Перезагрузить с диска?",
         reloadMessage: "Локальные изменения будут потеряны.",
-        edit: "Редактировать",
-        editHint: "Переключиться на редактор исходного кода и установить курсор.",
       },
     },
     files: {

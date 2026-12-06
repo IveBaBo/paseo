@@ -56,6 +56,11 @@ export interface TextFilePreviewProps {
   params: BuiltinFilePanelProps["params"];
   workspaceId: string;
   host: BuiltinFilePanelProps["host"];
+  /**
+   * Reports the Preview's own serialized text — the WYSIWYG Markdown path. Present only when the
+   * file is editable; a Preview without it stays readonly.
+   */
+  onEdit?(text: string): void;
 }
 
 type TextFilePanelProps = BuiltinFilePanelProps & {
@@ -183,13 +188,6 @@ function EditableTextFile({
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [vimMode, setVimMode] = useState<string | null>(settings.vimKeybindings ? "NORMAL" : null);
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
-  // Raised by the toolbar's Edit entry; the editor focuses when the count changes, after the
-  // same commit has made its retained view visible again.
-  const [editFocusRequest, setEditFocusRequest] = useState(0);
-  const handleEdit = useCallback(() => {
-    setView("source");
-    setEditFocusRequest((count) => count + 1);
-  }, [setView]);
 
   useEffect(() => {
     model.open();
@@ -216,6 +214,7 @@ function EditableTextFile({
   }, [model, snapshot.modified, t]);
   const handleOverwrite = useCallback(() => void model.overwrite(), [model]);
   const handleRetry = useCallback(() => void model.reload(), [model]);
+  const handlePreviewEdit = useCallback((text: string) => model.edit(text), [model]);
   const editorLocation = useMemo(
     () => ({ path: params.path, lineStart: params.lineStart, lineEnd: params.lineEnd }),
     [params.lineEnd, params.lineStart, params.path],
@@ -252,7 +251,6 @@ function EditableTextFile({
         lineCount={snapshot.content.split("\n").length}
         view={Preview ? view : undefined}
         onViewChange={Preview ? setView : undefined}
-        onEdit={handleEdit}
         editorStatus={snapshot.status}
         cursor={showPreview ? undefined : cursor}
         vimMode={showPreview ? null : vimMode}
@@ -266,6 +264,7 @@ function EditableTextFile({
           params={params}
           workspaceId={workspaceId}
           host={host}
+          onEdit={handlePreviewEdit}
         />
       ) : null}
       <RetainedView active={!showPreview}>
@@ -277,7 +276,6 @@ function EditableTextFile({
           vimEnabled={settings.vimKeybindings}
           onCursorChange={setCursor}
           onVimModeChange={setVimMode}
-          focusRequest={editFocusRequest}
         />
       </RetainedView>
     </View>
@@ -301,7 +299,8 @@ function RetainedView({ active, children }: { active: boolean; children: ReactNo
 
 /**
  * The Preview, retained like the Source. While hidden it keeps the text it last showed, so
- * editing in Source does not render the hidden Preview on every change.
+ * editing in Source does not re-render the hidden Preview on every change. An editable Preview
+ * stays live while shown: it emits its own Markdown through `onEdit` into the model's buffer.
  */
 function RetainedPreview({
   active,
@@ -310,13 +309,22 @@ function RetainedPreview({
   params,
   workspaceId,
   host,
+  onEdit,
 }: TextFilePreviewProps & { active: boolean; preview: ComponentType<TextFilePreviewProps> }) {
   const [shownText, setShownText] = useState(text);
   if (active && shownText !== text) setShownText(text);
   const previewText = active ? text : shownText;
   const preview = useMemo(
-    () => <Preview text={previewText} params={params} workspaceId={workspaceId} host={host} />,
-    [Preview, previewText, params, workspaceId, host],
+    () => (
+      <Preview
+        text={previewText}
+        params={params}
+        workspaceId={workspaceId}
+        host={host}
+        onEdit={onEdit}
+      />
+    ),
+    [Preview, previewText, params, workspaceId, host, onEdit],
   );
   return <RetainedView active={active}>{preview}</RetainedView>;
 }

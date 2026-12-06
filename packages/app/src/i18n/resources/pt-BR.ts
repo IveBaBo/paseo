@@ -2527,8 +2527,6 @@ export const ptBR: TranslationResources = {
         reload: "Recarregar",
         reloadTitle: "Recarregar do disco?",
         reloadMessage: "Suas alterações locais serão perdidas.",
-        edit: "Editar",
-        editHint: "Muda para o editor de código e posiciona o cursor.",
       },
     },
     files: {

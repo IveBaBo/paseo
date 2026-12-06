@@ -2541,8 +2541,6 @@ export const fr: TranslationResources = {
         reload: "Recharger",
         reloadTitle: "Recharger depuis le disque ?",
         reloadMessage: "Vos modifications locales seront perdues.",
-        edit: "Modifier",
-        editHint: "Passe à l'éditeur de source et place le curseur.",
       },
     },
     files: {

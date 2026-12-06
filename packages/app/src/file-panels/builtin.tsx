@@ -1,13 +1,11 @@
-import { useWorkspace, useFileUrl } from "@getpaseo/plugin/client";
+import { useFileUrl } from "@getpaseo/plugin/client";
 import type { BuiltinFilePanelProps } from "./panels";
-import { useCallback, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
-import { useSessionStore } from "@/stores/session-store";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
-import { FileMarkdownPreview } from "./markdown-preview";
+import { MarkdownSurface } from "./markdown-wysiwyg";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
 
@@ -16,38 +14,14 @@ function SourcePanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} />;
 }
 
-/** Markdown: the text file panel with the rendered document as its Preview. */
+/** Markdown: the text file panel with the document as its Preview, editable in place on web. */
 function MarkdownPanel(props: BuiltinFilePanelProps) {
-  return <TextFilePanel {...props} preview={MarkdownPreview} />;
+  return <TextFilePanel {...props} preview={MarkdownSurface} />;
 }
 
 /** HTML: the text file panel with the sandboxed page as its Preview. */
 function HtmlPanel(props: BuiltinFilePanelProps) {
   return <TextFilePanel {...props} preview={HtmlPreview} />;
-}
-
-/** Shows Loading until the rendered Markdown has laid out once; later edits keep the content. */
-function MarkdownPreview({ text, params, workspaceId, host }: TextFilePreviewProps) {
-  const client = useSessionStore((state) => state.sessions[host.id]?.client ?? null);
-  const workspaceRoot = useWorkspace(workspaceId, (workspace) => workspace.directory);
-  const [rendered, setRendered] = useState(false);
-  const handleLayout = useCallback(() => setRendered(true), []);
-  return (
-    <View style={styles.container}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator>
-        <View onLayout={handleLayout}>
-          <FileMarkdownPreview
-            source={text}
-            filePath={params.path}
-            workspaceRoot={workspaceRoot ?? ""}
-            client={client}
-            serverId={host.id}
-          />
-        </View>
-      </ScrollView>
-      {rendered ? null : <FilePanelLoading />}
-    </View>
-  );
 }
 
 /** The page owns its scrolling, so there is no ScrollView around it. */

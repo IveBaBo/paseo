@@ -2517,8 +2517,6 @@ export const en = {
         reload: "Reload",
         reloadTitle: "Reload from disk?",
         reloadMessage: "Your local changes will be lost.",
-        edit: "Edit",
-        editHint: "Switch to the source editor and place the cursor.",
       },
     },
     files: {

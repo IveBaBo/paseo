@@ -2502,8 +2502,6 @@ export const ko: TranslationResources = {
         reload: "새로고침",
         reloadTitle: "디스크에서 다시 로드하시겠습니까?",
         reloadMessage: "로컬 변경사항이 손실됩니다.",
-        edit: "편집",
-        editHint: "소스 편집기로 전환하여 커서를 배치합니다.",
       },
     },
     files: {

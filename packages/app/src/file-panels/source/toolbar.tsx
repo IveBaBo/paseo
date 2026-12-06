@@ -1,8 +1,6 @@
 import { Text, View } from "react-native";
-import { Pencil } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -18,15 +16,13 @@ export type TextFileView = "preview" | "source";
 
 /**
  * The text file panel's toolbar: the file's size and lines, the save state, the vim mode and the
- * cursor, the Preview|Source control when the panel has a preview, an Edit entry on the Preview of
- * an editable file, and a conflict under it.
+ * cursor, and the Preview|Source control when the panel has a preview, with a conflict under it.
  */
 export function TextFileToolbar({
   size,
   lineCount,
   view,
   onViewChange,
-  onEdit,
   editorStatus,
   cursor,
   vimMode,
@@ -36,8 +32,6 @@ export function TextFileToolbar({
   lineCount: number;
   view?: TextFileView;
   onViewChange?(view: TextFileView): void;
-  /** Switches to Source and focuses the editor; passed only when the file is editable. */
-  onEdit?(): void;
   editorStatus?: FileEditorStatus;
   cursor?: { line: number; column: number };
   vimMode?: string | null;
@@ -112,17 +106,6 @@ export function TextFileToolbar({
               </Text>
             ) : null}
           </View>
-          {view === "preview" && onEdit ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              leftIcon={Pencil}
-              onPress={onEdit}
-              testID="file-preview-edit"
-              accessibilityLabel={t("panels.file.editor.edit")}
-              accessibilityHint={t("panels.file.editor.editHint")}
-            />
-          ) : null}
           {view && onViewChange ? (
             <SegmentedControl
               size="sm"

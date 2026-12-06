@@ -10,8 +10,6 @@ export function FileEditorView(_props: {
   location: WorkspaceFileLocation;
   navigationRevision: number;
   vimEnabled: boolean;
-  /** Ignored on native: source editing is web-only, so nothing raises it here. */
-  focusRequest?: number;
   theme: {
     background: string;
     foreground: string;
