@@ -2485,6 +2485,8 @@ export const ar: TranslationResources = {
         reload: "إعادة تحميل",
         reloadTitle: "إعادة التحميل من القرص؟",
         reloadMessage: "ستفقد تغييراتك المحلية.",
+        edit: "تحرير",
+        editHint: "التبديل إلى محرر المصدر ووضع المؤشر.",
       },
     },
     files: {

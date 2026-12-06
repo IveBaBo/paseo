@@ -2511,6 +2511,8 @@ export const ja: TranslationResources = {
         reload: "再読み込み",
         reloadTitle: "ディスクから再読み込みしますか？",
         reloadMessage: "ローカルの変更は失われます。",
+        edit: "編集",
+        editHint: "ソースエディターに切り替えてカーソルを置きます。",
       },
     },
     files: {

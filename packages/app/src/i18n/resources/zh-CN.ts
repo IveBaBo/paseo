@@ -2458,6 +2458,8 @@ export const zhCN: TranslationResources = {
         reload: "重新加载",
         reloadTitle: "从磁盘重新加载？",
         reloadMessage: "本地更改将丢失。",
+        edit: "编辑",
+        editHint: "切换到源码编辑器并定位光标。",
       },
     },
     files: {

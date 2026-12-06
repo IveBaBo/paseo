@@ -15,6 +15,8 @@ interface FileEditorViewProps {
   navigationRevision: number;
   vimEnabled: boolean;
   theme: EditorVisualTheme;
+  /** Focuses the editor when the count changes; the toolbar's Edit entry raises it. */
+  focusRequest?: number;
   onCursorChange(position: { line: number; column: number }): void;
   onVimModeChange(mode: string | null): void;
   /** The editor shows the file's content. */
@@ -41,6 +43,7 @@ export function FileEditorView({
   navigationRevision,
   vimEnabled,
   theme,
+  focusRequest,
   onCursorChange,
   onVimModeChange,
   onReady,
@@ -112,6 +115,10 @@ export function FileEditorView({
       annotations: [remoteUpdate.of(true), Transaction.addToHistory.of(false)],
     });
   }, [snapshot.content]);
+
+  useEffect(() => {
+    if (focusRequest) viewRef.current?.focus();
+  }, [focusRequest]);
 
   useEffect(() => {
     const view = viewRef.current;

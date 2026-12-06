@@ -82,6 +82,10 @@ export function TextFilePanel(props: TextFilePanelProps) {
 /**
  * The view a panel with a preview shows. It opens on Preview, and on Source for a line target;
  * each later line target switches to Source again.
+ *
+ * TODO: remember the view across file switches within a pane session. The state would have to
+ * live above the per-file panel mount (file-pane/pane.tsx keys FilePanelView by target) and be
+ * threaded through the plugin file-panel API, which is a larger change than this feature.
  */
 function useTextFileView(
   params: PluginFilePanelParams,
@@ -179,6 +183,13 @@ function EditableTextFile({
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [vimMode, setVimMode] = useState<string | null>(settings.vimKeybindings ? "NORMAL" : null);
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
+  // Raised by the toolbar's Edit entry; the editor focuses when the count changes, after the
+  // same commit has made its retained view visible again.
+  const [editFocusRequest, setEditFocusRequest] = useState(0);
+  const handleEdit = useCallback(() => {
+    setView("source");
+    setEditFocusRequest((count) => count + 1);
+  }, [setView]);
 
   useEffect(() => {
     model.open();
@@ -241,6 +252,7 @@ function EditableTextFile({
         lineCount={snapshot.content.split("\n").length}
         view={Preview ? view : undefined}
         onViewChange={Preview ? setView : undefined}
+        onEdit={handleEdit}
         editorStatus={snapshot.status}
         cursor={showPreview ? undefined : cursor}
         vimMode={showPreview ? null : vimMode}
@@ -265,6 +277,7 @@ function EditableTextFile({
           vimEnabled={settings.vimKeybindings}
           onCursorChange={setCursor}
           onVimModeChange={setVimMode}
+          focusRequest={editFocusRequest}
         />
       </RetainedView>
     </View>
