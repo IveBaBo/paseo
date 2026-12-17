@@ -110,6 +110,159 @@ describe("ExplainDialog", () => {
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
   });
 
+  it("starts docked to the right and moves with a title-bar pointer drag", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+
+    // Docked right: the panel's right edge sits at the viewport's right inset.
+    const initial = panel.getBoundingClientRect();
+    expect(window.innerWidth - initial.right).toBeLessThanOrEqual(20);
+    expect(window.innerWidth - initial.right).toBeGreaterThanOrEqual(12);
+
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+    const startX = initial.left + initial.width / 2;
+    const startY = initial.top + 10;
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 7,
+        clientX: startX,
+        clientY: startY,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 7,
+        clientX: startX - 200,
+        clientY: startY + 60,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 7, clientX: startX - 200, clientY: startY + 60 }),
+    );
+    await vi.waitFor(() => {
+      const moved = panel.getBoundingClientRect();
+      expect(Math.round(initial.left - moved.left)).toBeGreaterThanOrEqual(199);
+      expect(Math.round(moved.top - initial.top)).toBeGreaterThanOrEqual(59);
+    });
+  });
+
+  it("keeps a dragged panel reachable: the header never leaves the viewport", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+
+    // Hurl the panel up and to the right, far past the viewport edges.
+    const rect = panel.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 9,
+        clientX: startX,
+        clientY: rect.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 9, clientX: startX + 4000, clientY: -4000 }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 9, clientX: startX + 4000, clientY: -4000 }),
+    );
+    await vi.waitFor(() => {
+      const clamped = panel.getBoundingClientRect();
+      // Vertically the header row stays fully on screen; horizontally at least a visible slice.
+      expect(clamped.top).toBeGreaterThanOrEqual(0);
+      expect(clamped.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(clamped.right).toBeGreaterThan(window.innerWidth - 140);
+      expect(clamped.right).toBeLessThanOrEqual(window.innerWidth);
+    });
+  });
+
+  it("does not drag from the header buttons, and a pinned panel still drags", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+
+    // A pointer press on a header button is a click, not a drag.
+    const closeButton = await headerButton("Close");
+    const before = panel.getBoundingClientRect();
+    closeButton.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 11,
+        clientX: before.right - 10,
+        clientY: before.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 11,
+        clientX: before.right - 210,
+        clientY: before.top + 70,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 11,
+        clientX: before.right - 210,
+        clientY: before.top + 70,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panel.getBoundingClientRect().left).toBe(before.left);
+
+    // Pinned panels drag the same way; pinning only changes dismissal.
+    await page.elementLocator(await headerButton("Keep the explanation open")).click();
+    const pinned = panel.getBoundingClientRect();
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 13,
+        clientX: pinned.left + 40,
+        clientY: pinned.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 13,
+        clientX: pinned.left - 160,
+        clientY: pinned.top + 30,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 13,
+        clientX: pinned.left - 160,
+        clientY: pinned.top + 30,
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(panel.getBoundingClientRect().left).toBeLessThan(pinned.left - 150);
+    });
+    // And the pinned panel is still up, unaffected by the drag.
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+  });
+
   it("streams the explanation, closes on Escape and on an outside click when unpinned", async () => {
     mountDialog();
     setActive();

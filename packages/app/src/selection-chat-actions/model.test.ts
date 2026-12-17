@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildExplainPrompt, quoteSelection } from "./model";
+import { BILINGUAL_EXPLAIN_INSTRUCTION, buildExplainPrompt, quoteSelection } from "./model";
 
 describe("quoteSelection", () => {
   it("quotes each selected line and leaves room to type", () => {
@@ -16,5 +16,14 @@ describe("buildExplainPrompt", () => {
     const prompt = buildExplainPrompt("selected text", "notes.md");
     expect(prompt).toContain("notes.md");
     expect(prompt.endsWith("> selected text")).toBe(true);
+  });
+
+  it("instructs the model to answer in English/Chinese paired paragraphs", () => {
+    const prompt = buildExplainPrompt("selected text", "notes.md");
+    // The bilingual contract: English paragraph first, then its Chinese counterpart, no mixing.
+    expect(prompt).toContain(BILINGUAL_EXPLAIN_INSTRUCTION);
+    expect(prompt).toContain("English paragraph first");
+    expect(prompt).toContain("Chinese paragraph");
+    expect(prompt).toContain("never mix the two languages");
   });
 });

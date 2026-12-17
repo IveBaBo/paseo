@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ReactElement,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -24,11 +24,21 @@ import {
   type ExplainHistoryEntry,
 } from "./explain-store";
 
+const PANEL_MAX_WIDTH_PX = 456;
+const PANEL_MAX_HEIGHT_PX = 720;
+/** The breathing room the docked default position keeps from the viewport edges. */
+const VIEWPORT_INSET_PX = 16;
+/**
+ * How much of the panel dragging may strand off either side of the viewport: at least this much
+ * width stays visible, and vertically the header row always stays on screen — the window can be
+ * dragged partially out of view but never lost, because its drag handle and close button remain
+ * reachable.
+ */
+const MIN_VISIBLE_WIDTH_PX = 120;
+const MIN_HEADER_REACHABLE_PX = 44;
 /** The selection excerpt stays a peek, not the conversation; the explanation scrolls instead. */
 const SELECTION_BLOCK_MAX_HEIGHT_PX = 240;
 const PANEL_Z_INDEX = 1000;
-/** 9.5 spacing-12 units is a comfortable reading column (~456px) on a large screen. */
-const PANEL_MAX_WIDTH_SPACING_UNITS = 9.5;
 
 interface ExplainDialogLabels {
   title: string;
@@ -44,15 +54,12 @@ interface ExplainDialogLabels {
   canceled: string;
 }
 
+interface PanelPosition {
+  x: number;
+  y: number;
+}
+
 const stylesheet = StyleSheet.create((theme) => ({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[1],
-    padding: theme.spacing[2],
-    borderBottomWidth: theme.borderWidth[1],
-    borderBottomColor: theme.colors.borderAccent,
-  },
   headerTitle: {
     flex: 1,
     paddingLeft: theme.spacing[2],
@@ -106,15 +113,15 @@ function webBoxShadow(shadow: Theme["shadow"]["md"]): string {
  * A plain DOM node rather than a React Native View, for the same reason as the selection menu:
  * `position: fixed` is not part of the React Native style vocabulary, and the panel lives in a
  * portal at the document root anyway. Percentages resolve against the viewport for fixed
- * elements, so the width expresses itself without viewport units.
+ * elements, so the size expresses itself without viewport units.
  */
-function panelFrame(theme: Theme): CSSProperties {
+function panelFrame(theme: Theme, position: PanelPosition): CSSProperties {
   return {
     position: "fixed",
-    top: theme.spacing[4],
-    right: theme.spacing[4],
-    bottom: theme.spacing[4],
-    width: `min(${theme.spacing[12] * PANEL_MAX_WIDTH_SPACING_UNITS}px, calc(100% - ${theme.spacing[4] * 2}px))`,
+    left: position.x,
+    top: position.y,
+    width: `min(${PANEL_MAX_WIDTH_PX}px, calc(100% - ${VIEWPORT_INSET_PX * 2}px))`,
+    height: `min(${PANEL_MAX_HEIGHT_PX}px, calc(100% - ${VIEWPORT_INSET_PX * 2}px))`,
     display: "flex",
     flexDirection: "column",
     backgroundColor: theme.colors.surface1,
@@ -123,6 +130,21 @@ function panelFrame(theme: Theme): CSSProperties {
     boxShadow: webBoxShadow(theme.shadow.md),
     zIndex: PANEL_Z_INDEX,
     overflow: "hidden",
+  };
+}
+
+/** The header doubles as the drag handle; the row's own layout is plain CSS for that. */
+function headerBar(theme: Theme): CSSProperties {
+  return {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    padding: theme.spacing[2],
+    borderBottomWidth: theme.borderWidth[1],
+    borderBottomColor: theme.colors.borderAccent,
+    cursor: "move",
+    touchAction: "none",
   };
 }
 
@@ -135,12 +157,39 @@ function bodyScroll(theme: Theme): CSSProperties {
   };
 }
 
+function panelSize(): { width: number; height: number } {
+  return {
+    width: Math.min(PANEL_MAX_WIDTH_PX, window.innerWidth - VIEWPORT_INSET_PX * 2),
+    height: Math.min(PANEL_MAX_HEIGHT_PX, window.innerHeight - VIEWPORT_INSET_PX * 2),
+  };
+}
+
+/** Where each explanation starts: docked to the right, vertically centered. */
+function defaultPanelPosition(): PanelPosition {
+  const { width, height } = panelSize();
+  return {
+    x: Math.round(window.innerWidth - width - VIEWPORT_INSET_PX),
+    y: Math.round((window.innerHeight - height) / 2),
+  };
+}
+
+function clampPanelPosition(position: PanelPosition, size: { width: number; height: number }) {
+  const maxX = window.innerWidth - MIN_VISIBLE_WIDTH_PX;
+  const minX = MIN_VISIBLE_WIDTH_PX - size.width;
+  const maxY = window.innerHeight - MIN_HEADER_REACHABLE_PX;
+  return {
+    x: Math.min(Math.max(position.x, minX), maxX),
+    y: Math.min(Math.max(position.y, 0), maxY),
+  };
+}
+
 /**
- * The explain dialog: a portal panel docked to the right of the viewport. Unpinned it closes on
- * Escape or an outside click like any popover; pinned it stays put until its close button is
- * pressed, so a long explanation can be read against the document it came from. The dialog never
- * takes focus and never edits anything under itself — it only reads the selection the menu
- * already captured, and the explanation arrives over the explain channel, never the chat's.
+ * The explain dialog: a floating panel that starts docked to the right of the viewport and can
+ * be dragged anywhere by its title bar. Unpinned it closes on Escape or an outside click like
+ * any popover; pinned it stays put until its close button is pressed, so a long explanation can
+ * be read against the document it came from. The dialog never takes focus and never edits
+ * anything under itself — it only reads the selection the menu already captured, and the
+ * explanation arrives over the explain channel, never the chat's.
  */
 export function ExplainDialog() {
   const active = useExplainStore((state) => state.active);
@@ -150,10 +199,18 @@ export function ExplainDialog() {
   const [pinned, setPinned] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [viewingEntryId, setViewingEntryId] = useState<string | null>(null);
+  const [position, setPosition] = useState<PanelPosition>(() => defaultPanelPosition());
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
   const { t } = useTranslation();
 
   const open = active !== null;
+
+  // Every explanation starts docked to the right; within one dialog it stays where dragged.
+  useEffect(() => {
+    if (open) setPosition(defaultPanelPosition());
+  }, [open]);
+
   const closeAll = useCallback(() => {
     setHistoryOpen(false);
     setViewingEntryId(null);
@@ -174,6 +231,57 @@ export function ExplainDialog() {
   const handleOpenEntry = useCallback((id: string) => {
     setViewingEntryId(id);
   }, []);
+
+  const handleWindowPointerMove = useCallback((event: PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    const rect = dialogRef.current?.getBoundingClientRect();
+    const size = rect ? { width: rect.width, height: rect.height } : panelSize();
+    // The deltas are computed before the state update is scheduled: the updater must not read
+    // the mutable drag record, which is advanced below and may run after React batches it.
+    const deltaX = event.clientX - drag.lastX;
+    const deltaY = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    setPosition((current) =>
+      clampPanelPosition({ x: current.x + deltaX, y: current.y + deltaY }, size),
+    );
+  }, []);
+
+  const endDrag = useCallback(
+    (event: PointerEvent) => {
+      if (dragRef.current?.pointerId !== event.pointerId) return;
+      dragRef.current = null;
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", handleWindowPointerMove);
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+    },
+    [handleWindowPointerMove],
+  );
+
+  const handleHeaderPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      // The header's own buttons stay buttons, not drag starts — native buttons and the
+      // role-marked divs React Native Web renders for its Pressables alike.
+      if (event.target instanceof Element && event.target.closest("button, [role='button']")) {
+        return;
+      }
+      event.preventDefault();
+      dragRef.current = {
+        pointerId: event.pointerId,
+        lastX: event.clientX,
+        lastY: event.clientY,
+      };
+      document.body.style.userSelect = "none";
+      window.addEventListener("pointermove", handleWindowPointerMove);
+      window.addEventListener("pointerup", endDrag);
+      window.addEventListener("pointercancel", endDrag);
+    },
+    [endDrag, handleWindowPointerMove],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -224,6 +332,8 @@ export function ExplainDialog() {
       viewingEntry={viewingEntry}
       entries={entries}
       active={active}
+      position={position}
+      onHeaderPointerDown={handleHeaderPointerDown}
       onTogglePin={handleTogglePin}
       onToggleHistory={handleToggleHistory}
       onClose={closeAll}
@@ -243,6 +353,8 @@ interface ExplainDialogPanelProps {
   viewingEntry: ExplainHistoryEntry | null;
   entries: ExplainHistoryEntry[];
   active: ActiveExplain | null;
+  position: PanelPosition;
+  onHeaderPointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
   onTogglePin(): void;
   onToggleHistory(): void;
   onClose(): void;
@@ -254,10 +366,15 @@ interface ExplainDialogPanelProps {
 
 function ExplainDialogPanel(props: ExplainDialogPanelProps) {
   const { theme, labels } = props;
-  const frame = useMemo(() => panelFrame(theme), [theme]);
+  const frame = useMemo(() => panelFrame(theme, props.position), [props.position, theme]);
+  const header = useMemo(() => headerBar(theme), [theme]);
   return (
     <div ref={props.ref} role="dialog" aria-label={labels.title} style={frame}>
-      <View style={stylesheet.header}>
+      <div
+        style={header}
+        data-explain-dialog-header="true"
+        onPointerDown={props.onHeaderPointerDown}
+      >
         <AppearanceText style={stylesheet.headerTitle}>{labels.title}</AppearanceText>
         <Button
           variant="ghost"
@@ -280,14 +397,14 @@ function ExplainDialogPanel(props: ExplainDialogPanelProps) {
           onPress={props.onClose}
           leftIcon={X}
         />
-      </View>
+      </div>
       {renderPanelBody(props, theme)}
     </div>
   );
 }
 
 /** The panel's content: one history entry, the history list, or the live explanation. */
-function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme): ReactElement | null {
+function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {
   if (props.viewingEntry) {
     return (
       <ExplainDialogEntryBody

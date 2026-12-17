@@ -48,9 +48,20 @@ export function quoteSelection(text: string): string {
     .join("\n")}\n\n`;
 }
 
+/**
+ * The explanation's required shape: every point is an English paragraph followed immediately by
+ * its Chinese counterpart, in pairs, with no mixing inside a paragraph. A fixed instruction —
+ * not localized — so the model receives the same contract from every user of the app.
+ */
+export const BILINGUAL_EXPLAIN_INSTRUCTION =
+  "Format the explanation as paired paragraphs: for each point, write the English paragraph " +
+  "first, then the matching Chinese paragraph immediately after it. Keep the English/Chinese " +
+  "pairs in step until the explanation is complete, and never mix the two languages inside " +
+  "one paragraph.";
+
 /** The message the Explain action sends: an instruction carrying the source, then the selection. */
 export function buildExplainPrompt(selection: string, source: string): string {
   return `${i18n.t("selectionActions.explainPrompt", {
     source,
-  })}\n\n${quoteSelection(selection).trimEnd()}`;
+  })}\n\n${BILINGUAL_EXPLAIN_INSTRUCTION}\n\n${quoteSelection(selection).trimEnd()}`;
 }

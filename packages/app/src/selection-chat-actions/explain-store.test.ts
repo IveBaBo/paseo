@@ -218,6 +218,9 @@ describe("explain channel", () => {
     expect(sentAgentId).toBe(EXPLAIN_AGENT_ID);
     expect(sentText).toContain("the fibonacci spiral");
     expect(sentText).toContain("notes.md");
+    // The explain channel carries the bilingual output contract on every send.
+    expect(sentText).toContain("English paragraph first");
+    expect(sentText).toContain("Chinese paragraph");
 
     stream(agentStream({ type: "turn_started", provider: "codex" }));
     stream(

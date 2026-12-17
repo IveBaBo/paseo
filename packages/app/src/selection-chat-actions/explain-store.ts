@@ -21,8 +21,8 @@ const EXPLAIN_STORE_VERSION = 1;
 
 const EXPLAIN_SYSTEM_PROMPT =
   "You are a reading assistant embedded in a text editor. Explain the quoted selection " +
-  "directly in your reply, in the same language as the selection. The selection is all the " +
-  "context you need: do not use tools, do not read files, do not run commands.";
+  "directly in your reply, following the output format the message asks for. The selection is " +
+  "all the context you need: do not use tools, do not read files, do not run commands.";
 
 /** One completed explanation: when, from where, what was selected, and what it meant. */
 export interface ExplainHistoryEntry {
