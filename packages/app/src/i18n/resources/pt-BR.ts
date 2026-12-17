@@ -3884,5 +3884,17 @@ export const ptBR: TranslationResources = {
     quote: "Citar",
     explainPrompt: "Explique a seleção a seguir (de {{source}}):",
     chatSource: "o chat",
+    dialog: {
+      pin: "Manter a explicação aberta",
+      unpin: "Permitir fechar clicando fora",
+      history: "Histórico de explicações",
+      close: "Fechar",
+      back: "Voltar",
+      clearHistory: "Limpar histórico",
+      emptyHistory: "Nenhuma explicação ainda",
+      working: "Explicando…",
+      failed: "A explicação falhou",
+      canceled: "Explicação cancelada",
+    },
   },
 };

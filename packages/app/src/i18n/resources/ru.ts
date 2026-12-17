@@ -3899,5 +3899,17 @@ export const ru: TranslationResources = {
     quote: "Цитировать",
     explainPrompt: "Объясни следующее выделение (из {{source}}):",
     chatSource: "чат",
+    dialog: {
+      pin: "Оставить объяснение открытым",
+      unpin: "Разрешить закрытие кликом снаружи",
+      history: "История объяснений",
+      close: "Закрыть",
+      back: "Назад",
+      clearHistory: "Очистить историю",
+      emptyHistory: "Объяснений пока нет",
+      working: "Объясняю…",
+      failed: "Не удалось объяснить",
+      canceled: "Объяснение отменено",
+    },
   },
 };

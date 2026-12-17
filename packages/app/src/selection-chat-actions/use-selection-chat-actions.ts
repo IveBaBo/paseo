@@ -1,22 +1,16 @@
 import { useCallback, useMemo } from "react";
 import { agentComposer } from "@/composer/agent-composer";
-import { dispatchComposerAgentMessage } from "@/composer/actions";
 import { resolveFocusedChatTarget } from "@/composer/focused-chat-target";
-import { createMessageSubmissionWriter } from "@/composer/submission/writer";
-import { useAppSettings } from "@/hooks/use-settings";
-import { i18n } from "@/i18n/i18next";
-import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useDraftStore } from "@/stores/draft-store";
-import { selectAgentTurnPresentation, useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
-import { useOptionalToast } from "@/contexts/toast-context";
 import { buildExplainPrompt, quoteSelection } from "./model";
+import { useExplainStore } from "./explain-store";
 
 /** The two things a text selection can do with the chat, wherever the selection was made. */
 export interface SelectionChatActions {
-  /** Sends the selection to the chat as an explain request, source named. */
+  /** Opens the explain dialog: the selection is explained in its own channel and history. */
   explain(selection: string, source: string): Promise<void>;
   /** Inserts the selection into the chat input as a blockquote and focuses it. */
   quote(selection: string): void;
@@ -48,9 +42,6 @@ export function useSelectionChatActions(input: {
   workspaceId?: string;
 }): SelectionChatActions | null {
   const { serverId, agentId, workspaceId } = input;
-  const client = useHostRuntimeClient(serverId);
-  const { settings } = useAppSettings();
-  const toast = useOptionalToast();
 
   const workspaceKey = workspaceId
     ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId })
@@ -87,44 +78,18 @@ export function useSelectionChatActions(input: {
   const explain = useCallback(
     async (selection: string, source: string) => {
       if (!target) return;
-      const prompt = buildExplainPrompt(selection, source);
       if (!target.agentId) {
-        // An unsent draft has no agent to message yet; the prompt is queued for the user to send.
-        appendDraftText(target.draftKey!, prompt);
+        // An unsent draft has no agent whose provider the explain channel could mirror, so the
+        // prompt is queued for the user to send, the way it was before the dialog existed.
+        appendDraftText(target.draftKey!, buildExplainPrompt(selection, source));
         revealWorkspaceTab(target.workspaceKey!, target.tabId);
         return;
       }
-      if (!client) {
-        toast?.error(i18n.t("workspace.terminal.hostDisconnected"));
-        return;
-      }
-      const activeTurnBehavior = settings.sendBehavior === "steer" ? "steer" : "interrupt";
-      try {
-        await dispatchComposerAgentMessage({
-          client,
-          agentId: target.agentId,
-          text: prompt,
-          attachments: [],
-          submission: createMessageSubmissionWriter(serverId),
-          activeTurnBehavior,
-          activeTurnId:
-            activeTurnBehavior === "steer"
-              ? (selectAgentTurnPresentation(
-                  useSessionStore.getState().sessions[serverId],
-                  target.agentId,
-                ).turnId ?? undefined)
-              : undefined,
-        });
-      } catch (error) {
-        toast?.error(error instanceof Error ? error.message : String(error));
-        return;
-      }
-      // From a file panel, bring the chat the answer lands in on screen.
-      if (target.workspaceKey && target.tabId) {
-        revealWorkspaceTab(target.workspaceKey, target.tabId);
-      }
+      useExplainStore
+        .getState()
+        .start({ serverId, sourceAgentId: target.agentId, selection, source });
     },
-    [client, serverId, settings.sendBehavior, target, toast],
+    [serverId, target],
   );
 
   if (!target) return null;

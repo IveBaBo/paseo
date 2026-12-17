@@ -114,6 +114,7 @@ import type {
   WorkspacePanelTarget,
 } from "@/keyboard/keyboard-action-dispatcher";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
+import { ExplainDialog } from "@/selection-chat-actions";
 import { normalizeWorkspaceTabTarget, workspaceTabTargetsEqual } from "@/workspace-tabs/identity";
 import { useVisibleAgentIds } from "./visible-agent-ids";
 import {
@@ -3523,6 +3524,8 @@ function WorkspaceScreenContent({
           onImportedAgent={handleImportedAgent}
           onImported={navigateToImportedAgent}
         />
+        {/* The explain dialog renders itself into a portal; the native stub renders nothing. */}
+        <ExplainDialog />
         <WorkspaceTabRenameModal
           renamingTab={isRouteFocused ? renamingTab : null}
           onSubmit={handleRenameModalSubmit}

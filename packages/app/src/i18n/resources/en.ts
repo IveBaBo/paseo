@@ -3987,6 +3987,18 @@ export const en = {
     quote: "Quote",
     explainPrompt: "Explain the following selection (from {{source}}):",
     chatSource: "the chat",
+    dialog: {
+      pin: "Keep the explanation open",
+      unpin: "Allow clicking away to close",
+      history: "Explanation history",
+      close: "Close",
+      back: "Back",
+      clearHistory: "Clear history",
+      emptyHistory: "No explanations yet",
+      working: "Explaining…",
+      failed: "Explanation failed",
+      canceled: "Explanation canceled",
+    },
   },
 } as const;
 

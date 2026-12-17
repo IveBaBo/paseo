@@ -3871,5 +3871,17 @@ export const ja: TranslationResources = {
     quote: "引用",
     explainPrompt: "次の選択部分を解説してください（出典：{{source}}）：",
     chatSource: "チャット",
+    dialog: {
+      pin: "解説を固定しておく",
+      unpin: "外側クリックで閉じることを許可",
+      history: "解説の履歴",
+      close: "閉じる",
+      back: "戻る",
+      clearHistory: "履歴を消去",
+      emptyHistory: "解説はまだありません",
+      working: "解説中…",
+      failed: "解説に失敗しました",
+      canceled: "解説をキャンセルしました",
+    },
   },
 } as const;

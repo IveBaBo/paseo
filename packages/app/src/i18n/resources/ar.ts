@@ -3865,5 +3865,17 @@ export const ar: TranslationResources = {
     quote: "اقتباس",
     explainPrompt: "اشرح التحديد التالي (من {{source}}):",
     chatSource: "المحادثة",
+    dialog: {
+      pin: "إبقاء الشرح مفتوحًا",
+      unpin: "السماح بالإغلاق بالنقر خارجًا",
+      history: "سجل الشرح",
+      close: "إغلاق",
+      back: "رجوع",
+      clearHistory: "مسح السجل",
+      emptyHistory: "لا توجد شروحات بعد",
+      working: "جارٍ الشرح…",
+      failed: "فشل الشرح",
+      canceled: "تم إلغاء الشرح",
+    },
   },
 };

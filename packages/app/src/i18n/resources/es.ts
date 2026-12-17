@@ -3904,5 +3904,17 @@ export const es: TranslationResources = {
     quote: "Citar",
     explainPrompt: "Explica la siguiente selección (de {{source}}):",
     chatSource: "el chat",
+    dialog: {
+      pin: "Mantener la explicación abierta",
+      unpin: "Permitir cerrar al hacer clic fuera",
+      history: "Historial de explicaciones",
+      close: "Cerrar",
+      back: "Volver",
+      clearHistory: "Borrar historial",
+      emptyHistory: "Aún no hay explicaciones",
+      working: "Explicando…",
+      failed: "La explicación falló",
+      canceled: "Explicación cancelada",
+    },
   },
 };

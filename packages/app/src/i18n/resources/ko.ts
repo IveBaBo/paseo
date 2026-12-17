@@ -3855,5 +3855,17 @@ export const ko: TranslationResources = {
     quote: "인용",
     explainPrompt: "다음 선택한 내용을 설명해 주세요(출처: {{source}}):",
     chatSource: "채팅",
+    dialog: {
+      pin: "설명 고정해 두기",
+      unpin: "바깥 클릭으로 닫기 허용",
+      history: "설명 기록",
+      close: "닫기",
+      back: "뒤로",
+      clearHistory: "기록 지우기",
+      emptyHistory: "아직 설명이 없습니다",
+      working: "설명 중…",
+      failed: "설명 실패",
+      canceled: "설명이 취소되었습니다",
+    },
   },
 };

@@ -1,0 +1,313 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { AgentStreamEvent } from "@getpaseo/protocol/agent-types";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { z } from "zod";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
+import { useSessionStore } from "@/stores/session-store";
+import { buildExplainPrompt } from "./model";
+
+/**
+ * The label every explain-channel background agent carries. The agents are deleted as soon as
+ * their answer lands; the label exists so an orphan left by a crashed client can be recognized.
+ */
+export const EXPLAIN_AGENT_LABEL = "paseo.explain";
+
+const EXPLAIN_HISTORY_LIMIT = 200;
+const EXPLAIN_STORE_STORAGE_KEY = "explain-history";
+const EXPLAIN_STORE_VERSION = 1;
+
+const EXPLAIN_SYSTEM_PROMPT =
+  "You are a reading assistant embedded in a text editor. Explain the quoted selection " +
+  "directly in your reply, in the same language as the selection. The selection is all the " +
+  "context you need: do not use tools, do not read files, do not run commands.";
+
+/** One completed explanation: when, from where, what was selected, and what it meant. */
+export interface ExplainHistoryEntry {
+  id: string;
+  /** ISO timestamp of the explain request. */
+  createdAt: string;
+  /** Where the selection came from, as named in the request. */
+  source: string;
+  selection: string;
+  explanation: string;
+}
+
+export type ActiveExplainStatus = "starting" | "streaming" | "done" | "error" | "canceled";
+
+/** One assistant message of a running explanation, kept separate so partial updates replace. */
+export interface ActiveExplainMessage {
+  messageId: string | null;
+  text: string;
+}
+
+export interface ActiveExplain {
+  id: string;
+  serverId: string;
+  /** The chat agent whose provider config the explain agent mirrors. */
+  sourceAgentId: string;
+  source: string;
+  selection: string;
+  status: ActiveExplainStatus;
+  /** The background explain agent's id, once the daemon accepted the creation. */
+  agentId: string | null;
+  messages: ActiveExplainMessage[];
+  error: string | null;
+}
+
+export function activeExplanation(active: ActiveExplain): string {
+  return active.messages.map((message) => message.text).join("\n\n");
+}
+
+/**
+ * Applies one stream event to a running explanation. Assistant messages arrive as whole-text
+ * partial updates: an event extends the last message when its text grows it (or repeats its
+ * message id) and starts a new one otherwise — the same shape the chat stream reduces by.
+ */
+export function applyExplainStreamEvent(
+  active: ActiveExplain,
+  event: AgentStreamEvent,
+): ActiveExplain {
+  if (active.status === "done" || active.status === "error" || active.status === "canceled") {
+    return active;
+  }
+  if (event.type === "turn_started") {
+    return active.status === "streaming" ? active : { ...active, status: "streaming" };
+  }
+  if (event.type === "timeline" && event.item.type === "assistant_message") {
+    const incoming = { messageId: event.item.messageId ?? null, text: event.item.text };
+    const last = active.messages[active.messages.length - 1];
+    const extendsLast =
+      last !== undefined &&
+      (incoming.messageId !== null
+        ? incoming.messageId === last.messageId
+        : incoming.text.startsWith(last.text));
+    const messages = extendsLast
+      ? [...active.messages.slice(0, -1), incoming]
+      : [...active.messages, incoming];
+    return {
+      ...active,
+      messages,
+      status: active.status === "starting" ? "streaming" : active.status,
+    };
+  }
+  return active;
+}
+
+const ExplainHistoryEntrySchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  source: z.string(),
+  selection: z.string(),
+  explanation: z.string(),
+});
+
+const ExplainHistoryPersistedStateSchema = z.strictObject({
+  entries: z.array(ExplainHistoryEntrySchema),
+});
+
+export interface ExplainStartInput {
+  serverId: string;
+  /** The chat the selection was made in (or was opened beside); its agent config is mirrored. */
+  sourceAgentId: string;
+  selection: string;
+  source: string;
+}
+
+interface ExplainStoreState {
+  /** Newest first. */
+  entries: ExplainHistoryEntry[];
+  active: ActiveExplain | null;
+  start: (input: ExplainStartInput) => void;
+  close: () => void;
+  removeEntry: (id: string) => void;
+  clearHistory: () => void;
+}
+
+interface ExplainSession {
+  agentId: string;
+  serverId: string;
+  /** Releases the timeline subscription. */
+  release: () => void;
+}
+
+/** The explain channel's session bookkeeping; one explanation runs at a time. */
+const sessions = new Map<string, ExplainSession>();
+
+function disposeSession(activeId: string): void {
+  const session = sessions.get(activeId);
+  if (!session) return;
+  sessions.delete(activeId);
+  try {
+    session.release();
+  } catch {
+    // A subscription that already failed has nothing left to release.
+  }
+  void discardExplainAgent(session.serverId, session.agentId);
+}
+
+/** The explain agent is ephemeral; deleting it also cancels a still-running turn. */
+async function discardExplainAgent(serverId: string, agentId: string): Promise<void> {
+  const client = getHostRuntimeStore().getSnapshot(serverId)?.client ?? null;
+  if (!client) return;
+  try {
+    await client.deleteAgent(agentId);
+  } catch {
+    // An agent that is already gone has nothing to discard.
+  }
+}
+
+function settleExplain(
+  activeId: string,
+  terminal: Extract<AgentStreamEvent, { type: "turn_completed" | "turn_failed" | "turn_canceled" }>,
+): void {
+  useExplainStore.setState((state) => {
+    const active = state.active;
+    if (active?.id !== activeId) return state;
+    if (terminal.type === "turn_completed") {
+      const entry: ExplainHistoryEntry = {
+        id: active.id,
+        createdAt: new Date().toISOString(),
+        source: active.source,
+        selection: active.selection,
+        explanation: activeExplanation(active),
+      };
+      return {
+        active: { ...active, status: "done" },
+        entries: [entry, ...state.entries].slice(0, EXPLAIN_HISTORY_LIMIT),
+      };
+    }
+    if (terminal.type === "turn_failed") {
+      return { active: { ...active, status: "error", error: terminal.error } };
+    }
+    return { active: { ...active, status: "canceled" } };
+  });
+  // The answer is settled; release the subscription and delete the daemon agent.
+  disposeSession(activeId);
+}
+
+function failExplain(activeId: string, error: unknown): void {
+  useExplainStore.setState((state) => {
+    const active = state.active;
+    if (active?.id !== activeId) return state;
+    return {
+      ...state,
+      active: {
+        ...active,
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      },
+    };
+  });
+  disposeSession(activeId);
+}
+
+async function runExplain(input: ExplainStartInput & { activeId: string }): Promise<void> {
+  const { serverId, sourceAgentId, selection, source, activeId } = input;
+
+  let client: DaemonClient | null = null;
+  try {
+    client = getHostRuntimeStore().getSnapshot(serverId)?.client ?? null;
+    if (!client) throw new Error("explain.hostDisconnected");
+    if (client.getLastServerInfoMessage()?.features?.backgroundAgents !== true) {
+      throw new Error("explain.hostTooOld");
+    }
+    const agent = useSessionStore.getState().sessions[serverId]?.agents.get(sourceAgentId);
+    if (!agent || !agent.cwd || !agent.workspaceId) throw new Error("explain.noChatConfig");
+
+    const created = await client.createAgent({
+      workspaceId: agent.workspaceId,
+      background: true,
+      labels: { [EXPLAIN_AGENT_LABEL]: "true" },
+      config: {
+        provider: agent.provider,
+        cwd: agent.cwd,
+        title: "Explain",
+        systemPrompt: EXPLAIN_SYSTEM_PROMPT,
+        ...(agent.model ? { model: agent.model } : {}),
+        ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}),
+        ...(agent.thinkingOptionId != null ? { thinkingOptionId: agent.thinkingOptionId } : {}),
+      },
+    });
+    useExplainStore.setState((state) =>
+      state.active?.id === activeId ? { active: { ...state.active, agentId: created.id } } : state,
+    );
+
+    const subscription = client.subscribeAgentTimeline(created.id, (message) => {
+      if (message.type === "agent.timeline.error") {
+        failExplain(activeId, new Error(message.payload.error));
+        return;
+      }
+      if (message.type !== "agent_stream") return;
+      const event: AgentStreamEvent = message.payload.event;
+      if (
+        event.type === "turn_completed" ||
+        event.type === "turn_failed" ||
+        event.type === "turn_canceled"
+      ) {
+        settleExplain(activeId, event);
+        return;
+      }
+      useExplainStore.setState((state) => {
+        const active = state.active;
+        if (active?.id !== activeId) return state;
+        return { active: applyExplainStreamEvent(active, event) };
+      });
+    });
+    sessions.set(activeId, {
+      agentId: created.id,
+      serverId,
+      // Only ever called after the subscription exists: disposal happens from event handlers
+      // or later, never during the constructor call below.
+      release: () => subscription.release(),
+    });
+    await subscription.ready;
+    await client.sendAgentMessage(created.id, buildExplainPrompt(selection, source), {
+      messageId: crypto.randomUUID(),
+    });
+  } catch (error) {
+    failExplain(activeId, error);
+  }
+}
+
+export const useExplainStore = create<ExplainStoreState>()(
+  persist(
+    (set) => ({
+      entries: [],
+      active: null,
+      start: (input) => {
+        const current = useExplainStore.getState().active;
+        if (current) disposeSession(current.id);
+        const active: ActiveExplain = {
+          id: crypto.randomUUID(),
+          serverId: input.serverId,
+          sourceAgentId: input.sourceAgentId,
+          source: input.source,
+          selection: input.selection,
+          status: "starting",
+          agentId: null,
+          messages: [],
+          error: null,
+        };
+        set({ active });
+        void runExplain({ ...input, activeId: active.id });
+      },
+      close: () => {
+        const current = useExplainStore.getState().active;
+        if (current) disposeSession(current.id);
+        set({ active: null });
+      },
+      removeEntry: (id) =>
+        set((state) => ({ entries: state.entries.filter((entry) => entry.id !== id) })),
+      clearHistory: () => set({ entries: [] }),
+    }),
+    {
+      name: EXPLAIN_STORE_STORAGE_KEY,
+      version: EXPLAIN_STORE_VERSION,
+      storage: createValidatedPersistStorage(AsyncStorage, ExplainHistoryPersistedStateSchema),
+      partialize: (state) => ({ entries: state.entries }),
+    },
+  ),
+);
