@@ -3879,4 +3879,10 @@ export const ptBR: TranslationResources = {
     alwaysAllow: "Sempre permitir links {{protocol}}",
     open: "Abrir",
   },
+  selectionActions: {
+    explain: "Explicar",
+    quote: "Citar",
+    explainPrompt: "Explique a seleção a seguir (de {{source}}):",
+    chatSource: "o chat",
+  },
 };

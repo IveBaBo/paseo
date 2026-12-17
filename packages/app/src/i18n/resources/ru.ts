@@ -1288,7 +1288,10 @@ export const ru: TranslationResources = {
     creating: "Создание…",
     name: "Название метки",
     updateHostUse: "Обновите этот хост, чтобы использовать метки.",
-    errors: { update: "Не удалось обновить метку", load: "Не удалось загрузить метки" },
+    errors: {
+      update: "Не удалось обновить метку",
+      load: "Не удалось загрузить метки",
+    },
     colors: {
       violet: "Фиолетовый",
       sky: "Голубой",
@@ -3890,5 +3893,11 @@ export const ru: TranslationResources = {
     destinationLabel: "Ссылка",
     alwaysAllow: "Всегда разрешать ссылки {{protocol}}",
     open: "Открыть",
+  },
+  selectionActions: {
+    explain: "Объяснить",
+    quote: "Цитировать",
+    explainPrompt: "Объясни следующее выделение (из {{source}}):",
+    chatSource: "чат",
   },
 };

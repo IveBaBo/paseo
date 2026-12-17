@@ -2004,7 +2004,10 @@ export const ar: TranslationResources = {
     waysToConnect: "طرق الاتصال",
     docs: "الوثائق",
     docsAccessibility: "افتح وثائق الاتصال",
-    relay: { title: "التتابع", hint: "دون إعداد، مشفّر من طرف إلى طرف، امسح رمز QR" },
+    relay: {
+      title: "التتابع",
+      hint: "دون إعداد، مشفّر من طرف إلى طرف، امسح رمز QR",
+    },
     tailscale: {
       hint: "اتصال مباشر عبر شبكة tailnet الخاصة بك، أدخل عنوانًا",
       unavailable: "Tailscale لا يعمل على هذا المضيف",
@@ -3856,5 +3859,11 @@ export const ar: TranslationResources = {
     destinationLabel: "الرابط",
     alwaysAllow: "السماح دائماً بروابط {{protocol}}",
     open: "فتح",
+  },
+  selectionActions: {
+    explain: "شرح",
+    quote: "اقتباس",
+    explainPrompt: "اشرح التحديد التالي (من {{source}}):",
+    chatSource: "المحادثة",
   },
 };

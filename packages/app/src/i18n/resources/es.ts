@@ -3899,4 +3899,10 @@ export const es: TranslationResources = {
     alwaysAllow: "Permitir siempre los enlaces {{protocol}}",
     open: "Abrir",
   },
+  selectionActions: {
+    explain: "Explicar",
+    quote: "Citar",
+    explainPrompt: "Explica la siguiente selección (de {{source}}):",
+    chatSource: "el chat",
+  },
 };

@@ -2033,7 +2033,10 @@ export const en = {
     waysToConnect: "Ways to connect",
     docs: "Docs",
     docsAccessibility: "Open connectivity documentation",
-    relay: { title: "Relay", hint: "No setup, end-to-end encrypted, scan a QR code" },
+    relay: {
+      title: "Relay",
+      hint: "No setup, end-to-end encrypted, scan a QR code",
+    },
     tailscale: {
       hint: "Direct over your tailnet, enter an address",
       unavailable: "Tailscale is not running on this host",
@@ -3978,6 +3981,12 @@ export const en = {
     destinationLabel: "Link",
     alwaysAllow: "Always allow {{protocol}} links",
     open: "Open",
+  },
+  selectionActions: {
+    explain: "Explain",
+    quote: "Quote",
+    explainPrompt: "Explain the following selection (from {{source}}):",
+    chatSource: "the chat",
   },
 } as const;
 

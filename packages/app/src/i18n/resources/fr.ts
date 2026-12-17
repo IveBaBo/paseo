@@ -3910,4 +3910,10 @@ export const fr: TranslationResources = {
     alwaysAllow: "Toujours autoriser les liens {{protocol}}",
     open: "Ouvrir",
   },
+  selectionActions: {
+    explain: "Expliquer",
+    quote: "Citer",
+    explainPrompt: "Explique la sélection suivante (de {{source}}) :",
+    chatSource: "la discussion",
+  },
 };

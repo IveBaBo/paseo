@@ -1283,7 +1283,10 @@ export const ja: TranslationResources = {
     creating: "作成中…",
     name: "ラベル名",
     updateHostUse: "ラベルを使用するにはホストを更新してください。",
-    errors: { update: "ラベルを更新できません", load: "ラベルを読み込めません" },
+    errors: {
+      update: "ラベルを更新できません",
+      load: "ラベルを読み込めません",
+    },
     colors: {
       violet: "紫",
       sky: "空色",
@@ -2025,7 +2028,10 @@ export const ja: TranslationResources = {
     waysToConnect: "接続方法",
     docs: "ドキュメント",
     docsAccessibility: "接続のドキュメントを開く",
-    relay: { title: "リレー", hint: "設定不要、エンドツーエンド暗号化、QR コードをスキャン" },
+    relay: {
+      title: "リレー",
+      hint: "設定不要、エンドツーエンド暗号化、QR コードをスキャン",
+    },
     tailscale: {
       hint: "tailnet 経由で直接接続、アドレスを入力",
       unavailable: "このホストで Tailscale が動作していません",
@@ -3859,5 +3865,11 @@ export const ja: TranslationResources = {
     destinationLabel: "リンク",
     alwaysAllow: "{{protocol}} リンクを常に許可する",
     open: "開く",
+  },
+  selectionActions: {
+    explain: "解説",
+    quote: "引用",
+    explainPrompt: "次の選択部分を解説してください（出典：{{source}}）：",
+    chatSource: "チャット",
   },
 } as const;

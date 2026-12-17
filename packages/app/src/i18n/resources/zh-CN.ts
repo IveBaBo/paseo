@@ -3776,4 +3776,10 @@ export const zhCN: TranslationResources = {
     alwaysAllow: "始终允许 {{protocol}} 链接",
     open: "打开",
   },
+  selectionActions: {
+    explain: "讲解",
+    quote: "引用",
+    explainPrompt: "请讲解以下选中的内容（来源：{{source}}）：",
+    chatSource: "聊天记录",
+  },
 };

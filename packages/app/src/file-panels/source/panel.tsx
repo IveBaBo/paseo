@@ -20,6 +20,7 @@ import { useAppSettings } from "@/hooks/use-settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { formatFileSize } from "@/utils/format-file-size";
 import type { Theme } from "@/styles/theme";
+import { SelectionChatActionsSurface, useSelectionChatActions } from "@/selection-chat-actions";
 import { FilePanelLoading } from "../loading";
 import type { FileConflictAlertState } from "./conflict-alert";
 import { FileEditorModel, getFileConflictCallout } from "./editor/model";
@@ -78,7 +79,10 @@ type TextFilePanelProps = BuiltinFilePanelProps & {
  */
 export function TextFilePanel(props: TextFilePanelProps) {
   const size = props.file.size;
-  const presentation = selectSourcePresentation({ size, platform: isWeb ? "web" : "native" });
+  const presentation = selectSourcePresentation({
+    size,
+    platform: isWeb ? "web" : "native",
+  });
   if (presentation === "unsupported") return <TooLargeTextFile size={size} />;
   if (isWeb && size <= MAX_EDITABLE_BYTES) return <EditableTextFile {...props} />;
   return <ReadonlyTextFile {...props} presentation={presentation} />;
@@ -128,8 +132,16 @@ function ReadonlyTextFile({
   const text = useFileText(file);
   const { t } = useTranslation();
   const [view, setView] = useTextFileView(params, revision);
+  const selectionChatActions = useSelectionChatActions({
+    serverId: host.id,
+    workspaceId,
+  });
   const sourceLocation = useMemo(
-    () => ({ path: params.path, lineStart: params.lineStart, lineEnd: params.lineEnd }),
+    () => ({
+      path: params.path,
+      lineStart: params.lineStart,
+      lineEnd: params.lineEnd,
+    }),
     [params.lineEnd, params.lineStart, params.path],
   );
   if (text.status === "loading") return <FilePanelLoading />;
@@ -149,25 +161,31 @@ function ReadonlyTextFile({
         view={Preview ? view : undefined}
         onViewChange={Preview ? setView : undefined}
       />
-      {Preview ? (
-        <RetainedPreview
-          active={showPreview}
-          preview={Preview}
-          text={text.text}
-          params={params}
-          workspaceId={workspaceId}
-          host={host}
-        />
-      ) : null}
-      <RetainedView active={!showPreview}>
-        <ThemedFileSourceView
-          content={text.text}
-          filename={params.path}
-          location={sourceLocation}
-          navigationRevision={revision}
-          presentation={presentation}
-        />
-      </RetainedView>
+      <SelectionChatActionsSurface
+        style={styles.selectionActionsSurface}
+        actions={selectionChatActions}
+        sourceLabel={params.path}
+      >
+        {Preview ? (
+          <RetainedPreview
+            active={showPreview}
+            preview={Preview}
+            text={text.text}
+            params={params}
+            workspaceId={workspaceId}
+            host={host}
+          />
+        ) : null}
+        <RetainedView active={!showPreview}>
+          <ThemedFileSourceView
+            content={text.text}
+            filename={params.path}
+            location={sourceLocation}
+            navigationRevision={revision}
+            presentation={presentation}
+          />
+        </RetainedView>
+      </SelectionChatActionsSurface>
     </View>
   );
 }
@@ -187,6 +205,10 @@ function EditableTextFile({
   const [view, setView] = useTextFileView(params, revision);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [vimMode, setVimMode] = useState<string | null>(settings.vimKeybindings ? "NORMAL" : null);
+  const selectionChatActions = useSelectionChatActions({
+    serverId: host.id,
+    workspaceId,
+  });
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
 
   useEffect(() => {
@@ -216,7 +238,11 @@ function EditableTextFile({
   const handleRetry = useCallback(() => void model.reload(), [model]);
   const handlePreviewEdit = useCallback((text: string) => model.edit(text), [model]);
   const editorLocation = useMemo(
-    () => ({ path: params.path, lineStart: params.lineStart, lineEnd: params.lineEnd }),
+    () => ({
+      path: params.path,
+      lineStart: params.lineStart,
+      lineEnd: params.lineEnd,
+    }),
     [params.lineEnd, params.lineStart, params.path],
   );
 
@@ -256,28 +282,34 @@ function EditableTextFile({
         vimMode={showPreview ? null : vimMode}
         conflict={conflict}
       />
-      {Preview ? (
-        <RetainedPreview
-          active={showPreview}
-          preview={Preview}
-          text={snapshot.content}
-          params={params}
-          workspaceId={workspaceId}
-          host={host}
-          onEdit={handlePreviewEdit}
-        />
-      ) : null}
-      <RetainedView active={!showPreview}>
-        <SourceEditor
-          model={model}
-          filename={params.path}
-          location={editorLocation}
-          navigationRevision={revision}
-          vimEnabled={settings.vimKeybindings}
-          onCursorChange={setCursor}
-          onVimModeChange={setVimMode}
-        />
-      </RetainedView>
+      <SelectionChatActionsSurface
+        style={styles.selectionActionsSurface}
+        actions={selectionChatActions}
+        sourceLabel={params.path}
+      >
+        {Preview ? (
+          <RetainedPreview
+            active={showPreview}
+            preview={Preview}
+            text={snapshot.content}
+            params={params}
+            workspaceId={workspaceId}
+            host={host}
+            onEdit={handlePreviewEdit}
+          />
+        ) : null}
+        <RetainedView active={!showPreview}>
+          <SourceEditor
+            model={model}
+            filename={params.path}
+            location={editorLocation}
+            navigationRevision={revision}
+            vimEnabled={settings.vimKeybindings}
+            onCursorChange={setCursor}
+            onVimModeChange={setVimMode}
+          />
+        </RetainedView>
+      </SelectionChatActionsSurface>
     </View>
   );
 }
@@ -310,7 +342,10 @@ function RetainedPreview({
   workspaceId,
   host,
   onEdit,
-}: TextFilePreviewProps & { active: boolean; preview: ComponentType<TextFilePreviewProps> }) {
+}: TextFilePreviewProps & {
+  active: boolean;
+  preview: ComponentType<TextFilePreviewProps>;
+}) {
   const [shownText, setShownText] = useState(text);
   if (active && shownText !== text) setShownText(text);
   const previewText = active ? text : shownText;
@@ -345,6 +380,7 @@ const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minHeight: 0 },
   view: { minHeight: 0 },
   editor: { flex: 1, minHeight: 0 },
+  selectionActionsSurface: { flex: 1, minHeight: 0 },
   centerState: {
     flex: 1,
     alignItems: "center",
