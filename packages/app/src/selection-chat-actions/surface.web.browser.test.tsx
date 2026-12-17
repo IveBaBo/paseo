@@ -7,6 +7,9 @@ import type { SelectionChatActions } from "./use-selection-chat-actions";
 
 beforeEach(() => vi.stubGlobal("React", React));
 
+/** What every mount site passes so the surface fills its flex-column pane. */
+const FILL_STYLE = { flex: 1, minHeight: 0 } as const;
+
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -130,5 +133,34 @@ describe("SelectionChatActionsSurface", () => {
     mouseUp(again);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.querySelectorAll('div[role="menu"]').length).toBe(0);
+  });
+
+  it("fills its pane when given the flex style, so the chat stream keeps the full width", async () => {
+    const PANE_HEIGHT_PX = 300;
+    const PANE_WIDTH_PX = 240;
+    container = document.createElement("div");
+    // The mount sites put this surface directly inside a flex column pane; without the
+    // style passthrough the inner View is a flex-grow:0 item and the pane collapses.
+    container.style.cssText = `height: ${PANE_HEIGHT_PX}px; width: ${PANE_WIDTH_PX}px; display: flex; flex-direction: column;`;
+    document.body.appendChild(container);
+    root = createRoot(container);
+    root.render(
+      <SelectionChatActionsSurface
+        actions={stubActions()}
+        sourceLabel="notes.md"
+        style={FILL_STYLE}
+      >
+        <p data-testid="selectable">hello selection</p>
+      </SelectionChatActionsSurface>,
+    );
+    await vi.waitFor(() => {
+      const selectable = document.querySelector<HTMLElement>("[data-testid='selectable']");
+      if (!selectable) throw new Error("not mounted");
+    });
+    const frame = container.firstElementChild!.firstElementChild as HTMLElement;
+    expect(frame.tagName).toBe("DIV");
+    const rect = frame.getBoundingClientRect();
+    expect(Math.round(rect.height)).toBe(PANE_HEIGHT_PX);
+    expect(Math.round(rect.width)).toBe(PANE_WIDTH_PX);
   });
 });

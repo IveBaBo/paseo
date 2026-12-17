@@ -1229,6 +1229,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       >
         <ToolCallSheetProvider>
           <SelectionChatActionsSurface
+            style={stylesheet.selectionActionsSurface}
             actions={selectionChatActions}
             sourceLabel={t("selectionActions.chatSource")}
           >
@@ -1779,6 +1780,10 @@ const stylesheet = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
     backgroundColor: theme.colors.surface0,
+  },
+  selectionActionsSurface: {
+    flex: 1,
+    minHeight: 0,
   },
   contentWrapper: {
     width: "100%",
