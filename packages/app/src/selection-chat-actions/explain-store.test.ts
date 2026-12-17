@@ -43,41 +43,40 @@ function baseActive(overrides: Partial<ActiveExplain> = {}): ActiveExplain {
 }
 
 describe("applyExplainStreamEvent", () => {
-  it("grows the last assistant message when the partial text extends it", () => {
-    const active = applyExplainStreamEvent(baseActive(), {
+  it("concatenates same-message deltas the way the chat stream does", () => {
+    const first = applyExplainStreamEvent(baseActive(), {
       type: "timeline",
       item: { type: "assistant_message", text: "It is a" },
       provider: "codex",
     });
-    const grown = applyExplainStreamEvent(active, {
+    // The wire carries incremental deltas of one message, not whole-text replacements.
+    const grown = applyExplainStreamEvent(first, {
       type: "timeline",
-      item: { type: "assistant_message", text: "It is a spiral" },
+      item: { type: "assistant_message", text: " spiral" },
       provider: "codex",
     });
     expect(grown.messages).toEqual([{ messageId: null, text: "It is a spiral" }]);
   });
 
-  it("replaces the message that repeats a message id, and appends a different one", () => {
+  it("appends a delta with a new message id as its own message, and skips empty ones", () => {
     const first = applyExplainStreamEvent(baseActive(), {
       type: "timeline",
       item: { type: "assistant_message", text: "part one", messageId: "m-1" },
       provider: "codex",
     });
-    const replaced = applyExplainStreamEvent(first, {
+    const empty = applyExplainStreamEvent(first, {
       type: "timeline",
-      item: { type: "assistant_message", text: "part one, revised", messageId: "m-1" },
+      item: { type: "assistant_message", text: "", messageId: "m-1" },
       provider: "codex",
     });
-    expect(replaced.messages).toHaveLength(1);
-    expect(replaced.messages[0].text).toBe("part one, revised");
-
-    const appended = applyExplainStreamEvent(replaced, {
+    expect(empty.messages).toHaveLength(1);
+    const second = applyExplainStreamEvent(empty, {
       type: "timeline",
       item: { type: "assistant_message", text: "part two", messageId: "m-2" },
       provider: "codex",
     });
-    expect(appended.messages).toHaveLength(2);
-    expect(activeExplanation(appended)).toBe("part one, revised\n\npart two");
+    expect(second.messages).toHaveLength(2);
+    expect(activeExplanation(second)).toBe("part one\n\npart two");
   });
 
   it("ignores stream events once the explanation has settled", () => {
@@ -231,7 +230,7 @@ describe("explain channel", () => {
     stream(
       agentStream({
         type: "timeline",
-        item: { type: "assistant_message", text: "A growth pattern seen in shells" },
+        item: { type: "assistant_message", text: " seen in shells" },
         provider: "codex",
       }),
     );

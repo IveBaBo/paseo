@@ -62,9 +62,9 @@ export function activeExplanation(active: ActiveExplain): string {
 }
 
 /**
- * Applies one stream event to a running explanation. Assistant messages arrive as whole-text
- * partial updates: an event extends the last message when its text grows it (or repeats its
- * message id) and starts a new one otherwise — the same shape the chat stream reduces by.
+ * Applies one stream event to a running explanation. Assistant messages arrive on the wire as
+ * incremental deltas of one message — the chat stream appends them (`appendAssistantMessage`);
+ * a delta with the same message id (or none) extends the last message, a new id starts one.
  */
 export function applyExplainStreamEvent(
   active: ActiveExplain,
@@ -77,15 +77,16 @@ export function applyExplainStreamEvent(
     return active.status === "streaming" ? active : { ...active, status: "streaming" };
   }
   if (event.type === "timeline" && event.item.type === "assistant_message") {
+    if (!event.item.text) return active;
     const incoming = { messageId: event.item.messageId ?? null, text: event.item.text };
     const last = active.messages[active.messages.length - 1];
     const extendsLast =
-      last !== undefined &&
-      (incoming.messageId !== null
-        ? incoming.messageId === last.messageId
-        : incoming.text.startsWith(last.text));
+      last !== undefined && (incoming.messageId === null || last.messageId === incoming.messageId);
     const messages = extendsLast
-      ? [...active.messages.slice(0, -1), incoming]
+      ? [
+          ...active.messages.slice(0, -1),
+          { messageId: last.messageId, text: `${last.text}${incoming.text}` },
+        ]
       : [...active.messages, incoming];
     return {
       ...active,
