@@ -354,3 +354,14 @@ describe("explain channel", () => {
     });
   });
 });
+
+describe("explain panel size", () => {
+  beforeEach(() => {
+    useExplainStore.setState({ entries: [], active: null, panelSize: null });
+  });
+
+  it("remembers the size the panel was resized to", () => {
+    useExplainStore.getState().setPanelSize({ width: 400, height: 480 });
+    expect(useExplainStore.getState().panelSize).toEqual({ width: 400, height: 480 });
+  });
+});

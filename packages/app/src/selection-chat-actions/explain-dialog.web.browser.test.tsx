@@ -100,9 +100,25 @@ async function waitForButtonText(panel: HTMLElement, text: string): Promise<HTML
   });
 }
 
+/** The panel's rect is its CSS size plus the 1px border on each side; allow that slop. */
+function expectRectSize(actual: number, expected: number) {
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2);
+}
+
 describe("ExplainDialog", () => {
   beforeEach(() => {
-    useExplainStore.setState({ entries: [], active: null });
+    useExplainStore.setState({ entries: [], active: null, panelSize: null });
+  });
+
+  it("renders the history dock while closed, and nothing but it", async () => {
+    mountDialog();
+    const dock = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-history-dock="true"]');
+      if (!element) throw new Error("no history dock");
+      return element;
+    });
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
+    expect(dock.querySelector('[aria-label="Explanation history"]')).toBeTruthy();
   });
 
   it("renders nothing until an explanation is active", async () => {
@@ -381,5 +397,177 @@ describe("ExplainDialog", () => {
     expect(active.selection).toBe(before.selection);
     expect(active.source).toBe(before.source);
     expect(active.id).not.toBe(before.id);
+  });
+
+  it("resizes from the corner grip, clamps at the minimums, and anchors the top-left", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+    const grip = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-resize="true"]');
+      if (!element) throw new Error("no resize grip");
+      return element;
+    });
+
+    // Hurl the grip far up and to the left: the panel stops at its minimum size.
+    const before = panel.getBoundingClientRect();
+    grip.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 21,
+        clientX: before.right - 6,
+        clientY: before.bottom - 6,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 21, clientX: before.left, clientY: before.top }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 21, clientX: before.left, clientY: before.top }),
+    );
+    await vi.waitFor(() => {
+      const clamped = panel.getBoundingClientRect();
+      expectRectSize(clamped.width, 320);
+      expectRectSize(clamped.height, 200);
+    });
+    // Resizing grows from the anchored top-left corner: the panel does not slide around.
+    const clamped = panel.getBoundingClientRect();
+    expect(Math.round(clamped.left)).toBe(Math.round(before.left));
+    expect(Math.round(clamped.top)).toBe(Math.round(before.top));
+    // The size lands in the store, which is what the next open reads back.
+    expect(useExplainStore.getState().panelSize).toEqual({ width: 320, height: 200 });
+
+    // Growing back works from the minimum, bounded by the viewport room to the right and below.
+    const shrunk = panel.getBoundingClientRect();
+    grip.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 22,
+        clientX: shrunk.right - 6,
+        clientY: shrunk.bottom - 6,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 22,
+        clientX: shrunk.right + 100,
+        clientY: shrunk.bottom + 100,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 22,
+        clientX: shrunk.right + 100,
+        clientY: shrunk.bottom + 100,
+      }),
+    );
+    await vi.waitFor(() => {
+      const grown = panel.getBoundingClientRect();
+      expect(Math.round(grown.width)).toBeGreaterThan(360);
+      expect(Math.round(grown.height)).toBeGreaterThan(260);
+    });
+  });
+
+  it("reopens at the remembered size, and the drag still works on a resized panel", async () => {
+    useExplainStore.setState({ panelSize: { width: 380, height: 300 } });
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+    await vi.waitFor(() => {
+      const rect = panel.getBoundingClientRect();
+      expectRectSize(rect.width, 380);
+      expectRectSize(rect.height, 300);
+    });
+
+    // A resized panel still drags by its header, clamped by its own size.
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+    const before = panel.getBoundingClientRect();
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 23,
+        clientX: before.left + 40,
+        clientY: before.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 23,
+        clientX: before.left - 120,
+        clientY: before.top + 50,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 23,
+        clientX: before.left - 120,
+        clientY: before.top + 50,
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(panel.getBoundingClientRect().left).toBeLessThan(before.left - 110);
+    });
+    expectRectSize(panel.getBoundingClientRect().width, 380);
+  });
+
+  it("opens history from the persistent dock with no selection and no active explanation", async () => {
+    mountDialog();
+    setEntries([
+      {
+        id: "entry-1",
+        createdAt: "2026-12-17T10:00:00Z",
+        source: "notes.md",
+        selection: "the fibonacci spiral",
+        language: "zh-en",
+        explanation: "A growth pattern seen in shells.",
+      },
+    ]);
+
+    const dockButton = await vi.waitFor(() => {
+      const button = document.querySelector<HTMLElement>(
+        '[data-explain-history-dock="true"] [aria-label="Explanation history"]',
+      );
+      if (!button) throw new Error("no dock button");
+      return button;
+    });
+    await page.elementLocator(dockButton).click();
+
+    const panel = await dialog();
+    await vi.waitFor(() => {
+      expect(panel.textContent).toContain("the fibonacci spiral");
+    });
+    // The row names when, where, and in which language the explanation ran.
+    expect(panel.textContent).toContain("Chinese + English");
+    expect(panel.textContent).toContain("notes.md");
+    // While the panel is open the dock stands down.
+    expect(document.querySelectorAll('[data-explain-history-dock="true"]').length).toBe(0);
+
+    const entryRow = await waitForButtonText(panel, "the fibonacci spiral");
+    await page.elementLocator(entryRow).click();
+    await vi.waitFor(() => {
+      expect(panel.textContent).toContain("A growth pattern seen in shells.");
+    });
+
+    const back = await waitForButtonText(panel, "Back");
+    await page.elementLocator(back).click();
+    const clear = await waitForButtonText(panel, "Clear history");
+    await page.elementLocator(clear).click();
+    await vi.waitFor(() => {
+      expect(useExplainStore.getState().entries).toEqual([]);
+      expect(panel.textContent).toContain("No explanations yet");
+    });
+
+    pressEscape();
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
+      expect(document.querySelectorAll('[data-explain-history-dock="true"]').length).toBe(1);
+    });
   });
 });

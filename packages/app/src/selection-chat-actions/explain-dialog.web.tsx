@@ -23,11 +23,15 @@ import {
   useExplainStore,
   type ActiveExplain,
   type ExplainHistoryEntry,
+  type ExplainPanelSize,
 } from "./explain-store";
 import type { ExplainLanguage } from "./model";
 
 const PANEL_MAX_WIDTH_PX = 456;
 const PANEL_MAX_HEIGHT_PX = 720;
+/** The smallest panel that still fits the header buttons and the language selector. */
+const PANEL_MIN_WIDTH_PX = 320;
+const PANEL_MIN_HEIGHT_PX = 200;
 /** The breathing room the docked default position keeps from the viewport edges. */
 const VIEWPORT_INSET_PX = 16;
 /**
@@ -62,6 +66,11 @@ interface ExplainDialogLabels {
 interface PanelPosition {
   x: number;
   y: number;
+}
+
+interface PanelSize {
+  width: number;
+  height: number;
 }
 
 const stylesheet = StyleSheet.create((theme) => ({
@@ -124,13 +133,13 @@ function webBoxShadow(shadow: Theme["shadow"]["md"]): string {
  * portal at the document root anyway. Percentages resolve against the viewport for fixed
  * elements, so the size expresses itself without viewport units.
  */
-function panelFrame(theme: Theme, position: PanelPosition): CSSProperties {
+function panelFrame(theme: Theme, position: PanelPosition, size: PanelSize): CSSProperties {
   return {
     position: "fixed",
     left: position.x,
     top: position.y,
-    width: `min(${PANEL_MAX_WIDTH_PX}px, calc(100% - ${VIEWPORT_INSET_PX * 2}px))`,
-    height: `min(${PANEL_MAX_HEIGHT_PX}px, calc(100% - ${VIEWPORT_INSET_PX * 2}px))`,
+    width: `${size.width}px`,
+    height: `${size.height}px`,
     display: "flex",
     flexDirection: "column",
     backgroundColor: theme.colors.surface1,
@@ -166,16 +175,23 @@ function bodyScroll(theme: Theme): CSSProperties {
   };
 }
 
-function panelSize(): { width: number; height: number } {
+/**
+ * The size the panel renders at: the remembered resize clamped into today's bounds, or the
+ * default when nothing was resized yet. The viewport may have shrunk since the size was saved.
+ */
+function panelSize(stored: ExplainPanelSize | null): PanelSize {
+  const width = Math.min(PANEL_MAX_WIDTH_PX, window.innerWidth - VIEWPORT_INSET_PX * 2);
+  const height = Math.min(PANEL_MAX_HEIGHT_PX, window.innerHeight - VIEWPORT_INSET_PX * 2);
+  if (!stored) return { width, height };
   return {
-    width: Math.min(PANEL_MAX_WIDTH_PX, window.innerWidth - VIEWPORT_INSET_PX * 2),
-    height: Math.min(PANEL_MAX_HEIGHT_PX, window.innerHeight - VIEWPORT_INSET_PX * 2),
+    width: Math.min(Math.max(stored.width, PANEL_MIN_WIDTH_PX), width),
+    height: Math.min(Math.max(stored.height, PANEL_MIN_HEIGHT_PX), height),
   };
 }
 
 /** Where each explanation starts: docked to the right, vertically centered. */
-function defaultPanelPosition(): PanelPosition {
-  const { width, height } = panelSize();
+function defaultPanelPosition(stored: ExplainPanelSize | null): PanelPosition {
+  const { width, height } = panelSize(stored);
   return {
     x: Math.round(window.innerWidth - width - VIEWPORT_INSET_PX),
     y: Math.round((window.innerHeight - height) / 2),
@@ -205,24 +221,51 @@ export function ExplainDialog() {
   const entries = useExplainStore((state) => state.entries);
   const closeExplain = useExplainStore((state) => state.close);
   const clearHistory = useExplainStore((state) => state.clearHistory);
+  const storedPanelSize = useExplainStore((state) => state.panelSize);
+  const setPanelSize = useExplainStore((state) => state.setPanelSize);
   const [pinned, setPinned] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [standaloneHistoryOpen, setStandaloneHistoryOpen] = useState(false);
   const [viewingEntryId, setViewingEntryId] = useState<string | null>(null);
-  const [position, setPosition] = useState<PanelPosition>(() => defaultPanelPosition());
+  const [position, setPosition] = useState<PanelPosition>(() => defaultPanelPosition(null));
+  /** The size while a resize drag is running; committed to the store when it ends. */
+  const [livePanelSize, setLivePanelSize] = useState<PanelSize | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
+  const resizeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const { t } = useTranslation();
 
-  const open = active !== null;
+  const open = active !== null || standaloneHistoryOpen;
+  const size = livePanelSize ?? panelSize(storedPanelSize);
 
   // Every explanation starts docked to the right; within one dialog it stays where dragged.
   useEffect(() => {
-    if (open) setPosition(defaultPanelPosition());
+    if (open) setPosition(defaultPanelPosition(storedPanelSize));
+    // The remembered size only seeds the position at open, not on every resize commit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // A new explanation arriving leaves the history view to show its answer.
+  const activeId = active?.id ?? null;
+  useEffect(() => {
+    if (activeId) {
+      setHistoryOpen(false);
+      setViewingEntryId(null);
+    }
+  }, [activeId]);
 
   const closeAll = useCallback(() => {
     setHistoryOpen(false);
     setViewingEntryId(null);
+    setStandaloneHistoryOpen(false);
     setPinned(false);
     closeExplain();
   }, [closeExplain]);
@@ -233,6 +276,11 @@ export function ExplainDialog() {
   const handleToggleHistory = useCallback(() => {
     setViewingEntryId(null);
     setHistoryOpen((value) => !value);
+  }, []);
+  const handleOpenStandaloneHistory = useCallback(() => {
+    setViewingEntryId(null);
+    setHistoryOpen(true);
+    setStandaloneHistoryOpen(true);
   }, []);
   const handleBack = useCallback(() => {
     setViewingEntryId(null);
@@ -253,22 +301,94 @@ export function ExplainDialog() {
     });
   }, []);
 
-  const handleWindowPointerMove = useCallback((event: PointerEvent) => {
-    const drag = dragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
+  const handleWindowPointerMove = useCallback(
+    (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      event.preventDefault();
+      const rect = dialogRef.current?.getBoundingClientRect();
+      const dragSize = rect
+        ? { width: rect.width, height: rect.height }
+        : panelSize(storedPanelSize);
+      // The deltas are computed before the state update is scheduled: the updater must not read
+      // the mutable drag record, which is advanced below and may run after React batches it.
+      const deltaX = event.clientX - drag.lastX;
+      const deltaY = event.clientY - drag.lastY;
+      drag.lastX = event.clientX;
+      drag.lastY = event.clientY;
+      setPosition((current) =>
+        clampPanelPosition({ x: current.x + deltaX, y: current.y + deltaY }, dragSize),
+      );
+    },
+    // The stored size only serves the fallback when the DOM node has not mounted yet; the real
+    // drag reads the live rect, so a resize need not re-create this listener.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [storedPanelSize],
+  );
+
+  const handleWindowResizeMove = useCallback((event: PointerEvent) => {
+    const resize = resizeRef.current;
+    if (!resize || event.pointerId !== resize.pointerId) return;
     event.preventDefault();
+    // The top-left corner stays anchored; growth is bounded by the viewport room it grows into.
     const rect = dialogRef.current?.getBoundingClientRect();
-    const size = rect ? { width: rect.width, height: rect.height } : panelSize();
-    // The deltas are computed before the state update is scheduled: the updater must not read
-    // the mutable drag record, which is advanced below and may run after React batches it.
-    const deltaX = event.clientX - drag.lastX;
-    const deltaY = event.clientY - drag.lastY;
-    drag.lastX = event.clientX;
-    drag.lastY = event.clientY;
-    setPosition((current) =>
-      clampPanelPosition({ x: current.x + deltaX, y: current.y + deltaY }, size),
+    const availableWidth = Math.min(
+      PANEL_MAX_WIDTH_PX,
+      window.innerWidth - (rect?.left ?? 0) - VIEWPORT_INSET_PX,
     );
+    const availableHeight = Math.min(
+      PANEL_MAX_HEIGHT_PX,
+      window.innerHeight - (rect?.top ?? 0) - VIEWPORT_INSET_PX,
+    );
+    resize.width = Math.min(
+      Math.max(resize.startWidth + event.clientX - resize.startX, PANEL_MIN_WIDTH_PX),
+      availableWidth,
+    );
+    resize.height = Math.min(
+      Math.max(resize.startHeight + event.clientY - resize.startY, PANEL_MIN_HEIGHT_PX),
+      availableHeight,
+    );
+    setLivePanelSize({ width: resize.width, height: resize.height });
   }, []);
+
+  const endResize = useCallback(
+    (event: PointerEvent) => {
+      const resize = resizeRef.current;
+      if (resize?.pointerId !== event.pointerId) return;
+      resizeRef.current = null;
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", handleWindowResizeMove);
+      window.removeEventListener("pointerup", endResize);
+      window.removeEventListener("pointercancel", endResize);
+      setLivePanelSize(null);
+      setPanelSize({ width: resize.width, height: resize.height });
+    },
+    [handleWindowResizeMove, setPanelSize],
+  );
+
+  const handleResizePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = dialogRef.current?.getBoundingClientRect();
+      const current = rect ?? panelSize(storedPanelSize);
+      resizeRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startWidth: current.width,
+        startHeight: current.height,
+        width: current.width,
+        height: current.height,
+      };
+      document.body.style.userSelect = "none";
+      window.addEventListener("pointermove", handleWindowResizeMove);
+      window.addEventListener("pointerup", endResize);
+      window.addEventListener("pointercancel", endResize);
+    },
+    [endResize, handleWindowResizeMove, storedPanelSize],
+  );
 
   const endDrag = useCallback(
     (event: PointerEvent) => {
@@ -342,30 +462,40 @@ export function ExplainDialog() {
     [t],
   );
 
-  if (!open) return null;
   const viewingEntry = viewingEntryId
     ? (entries.find((entry) => entry.id === viewingEntryId) ?? null)
     : null;
 
+  if (open) {
+    return createPortal(
+      <ThemedExplainDialogPanel
+        ref={dialogRef}
+        labels={labels}
+        pinned={pinned}
+        historyOpen={historyOpen}
+        viewingEntry={viewingEntry}
+        entries={entries}
+        active={active}
+        position={position}
+        size={size}
+        onHeaderPointerDown={handleHeaderPointerDown}
+        onResizePointerDown={handleResizePointerDown}
+        onTogglePin={handleTogglePin}
+        onToggleHistory={handleToggleHistory}
+        onClose={closeAll}
+        onBack={handleBack}
+        onOpenEntry={handleOpenEntry}
+        onClearHistory={clearHistory}
+        onLanguageChange={handleLanguageChange}
+      />,
+      document.body,
+    );
+  }
+
+  // Closed, the history stays reachable: a small dock at the right edge opens the panel on the
+  // history list without needing a selection or a running explanation.
   return createPortal(
-    <ThemedExplainDialogPanel
-      ref={dialogRef}
-      labels={labels}
-      pinned={pinned}
-      historyOpen={historyOpen}
-      viewingEntry={viewingEntry}
-      entries={entries}
-      active={active}
-      position={position}
-      onHeaderPointerDown={handleHeaderPointerDown}
-      onTogglePin={handleTogglePin}
-      onToggleHistory={handleToggleHistory}
-      onClose={closeAll}
-      onBack={handleBack}
-      onOpenEntry={handleOpenEntry}
-      onClearHistory={clearHistory}
-      onLanguageChange={handleLanguageChange}
-    />,
+    <ThemedExplainHistoryDock label={labels.history} onPress={handleOpenStandaloneHistory} />,
     document.body,
   );
 }
@@ -379,7 +509,9 @@ interface ExplainDialogPanelProps {
   entries: ExplainHistoryEntry[];
   active: ActiveExplain | null;
   position: PanelPosition;
+  size: PanelSize;
   onHeaderPointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
+  onResizePointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
   onTogglePin(): void;
   onToggleHistory(): void;
   onClose(): void;
@@ -392,8 +524,12 @@ interface ExplainDialogPanelProps {
 
 function ExplainDialogPanel(props: ExplainDialogPanelProps) {
   const { theme, labels } = props;
-  const frame = useMemo(() => panelFrame(theme, props.position), [props.position, theme]);
+  const frame = useMemo(
+    () => panelFrame(theme, props.position, props.size),
+    [props.position, props.size, theme],
+  );
   const header = useMemo(() => headerBar(theme), [theme]);
+  const handle = useMemo(() => resizeHandleBar(theme), [theme]);
   return (
     <div ref={props.ref} role="dialog" aria-label={labels.title} style={frame}>
       <div
@@ -425,9 +561,87 @@ function ExplainDialogPanel(props: ExplainDialogPanelProps) {
         />
       </div>
       {renderPanelBody(props, theme)}
+      <div
+        style={handle}
+        data-explain-dialog-resize="true"
+        onPointerDown={props.onResizePointerDown}
+      >
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={RESIZE_GLYPH}>
+          <path
+            d="M12 3 3 12M12 8 8 12"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </svg>
+      </div>
     </div>
   );
 }
+
+/** The resize grip's glyph: slightly transparent so it reads as chrome, not content. */
+const RESIZE_GLYPH: CSSProperties = { opacity: 0.5 };
+
+/**
+ * The bottom-right corner the panel is resized by. A mouse affordance like the drag header:
+ * `nwse-resize` names the direction, the diagonal lines make it discoverable, and `touch-action:
+ * none` keeps a touch drag from scrolling instead of resizing.
+ */
+function resizeHandleBar(theme: Theme): CSSProperties {
+  return {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    width: 20,
+    height: 20,
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+    padding: 2,
+    cursor: "nwse-resize",
+    touchAction: "none",
+    color: theme.colors.foregroundMuted,
+  };
+}
+
+/**
+ * The always-there history entry while the panel is closed: a small dock on the right edge,
+ * vertically centered — the spot the panel itself occupies when it is open, so it never
+ * competes with the composer or the header for space.
+ */
+function ExplainHistoryDock(props: { label: string; onPress(): void; theme: Theme }) {
+  const frame = useMemo<CSSProperties>(
+    () => ({
+      position: "fixed",
+      right: VIEWPORT_INSET_PX,
+      top: "50%",
+      transform: "translateY(-50%)",
+      zIndex: PANEL_Z_INDEX - 1,
+      backgroundColor: props.theme.colors.surface1,
+      border: `${props.theme.borderWidth[1]}px solid ${props.theme.colors.borderAccent}`,
+      borderRadius: props.theme.borderRadius.lg,
+      boxShadow: webBoxShadow(props.theme.shadow.md),
+      padding: props.theme.spacing[1],
+    }),
+    [props.theme],
+  );
+  return (
+    <div style={frame} data-explain-history-dock="true">
+      <Button
+        variant="ghost"
+        size="sm"
+        accessibilityLabel={props.label}
+        onPress={props.onPress}
+        leftIcon={History}
+      />
+    </div>
+  );
+}
+
+const ThemedExplainHistoryDock = withUnistyles(ExplainHistoryDock, (theme: Theme) => ({
+  theme,
+}));
 
 /** The panel's content: one history entry, the history list, or the live explanation. */
 function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {
@@ -548,7 +762,12 @@ function ExplainDialogHistoryList(props: {
       ) : (
         <View style={stylesheet.historyList}>
           {entries.map((entry) => (
-            <ExplainHistoryRow key={entry.id} entry={entry} onOpen={props.onOpenEntry} />
+            <ExplainHistoryRow
+              key={entry.id}
+              entry={entry}
+              labels={labels}
+              onOpen={props.onOpenEntry}
+            />
           ))}
           <Button variant="ghost" size="sm" onPress={props.onClearHistory}>
             {labels.clearHistory}
@@ -559,10 +778,21 @@ function ExplainDialogHistoryList(props: {
   );
 }
 
-/** One history row: when and where it was explained, and the selection that was asked about. */
-function ExplainHistoryRow(props: { entry: ExplainHistoryEntry; onOpen(id: string): void }) {
-  const { entry, onOpen } = props;
-  const openedAt = `${new Date(entry.createdAt).toLocaleString()} · ${entry.source}`;
+/** The label of the language an entry was explained in, reusing the selector's vocabulary. */
+function explainLanguageLabel(labels: ExplainDialogLabels, language: ExplainLanguage): string {
+  if (language === "zh") return labels.languageZh;
+  if (language === "en") return labels.languageEn;
+  return labels.languageZhEn;
+}
+
+/** One history row: when, where and in which language it was explained, and the selection asked about. */
+function ExplainHistoryRow(props: {
+  entry: ExplainHistoryEntry;
+  labels: ExplainDialogLabels;
+  onOpen(id: string): void;
+}) {
+  const { entry, labels, onOpen } = props;
+  const openedAt = `${new Date(entry.createdAt).toLocaleString()} · ${entry.source} · ${explainLanguageLabel(labels, entry.language)}`;
   const handleOpen = useCallback(() => onOpen(entry.id), [entry.id, onOpen]);
   return (
     <Button variant="secondary" onPress={handleOpen} style={stylesheet.historyRow}>

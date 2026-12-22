@@ -37,6 +37,12 @@ export interface ExplainHistoryEntry {
   explanation: string;
 }
 
+/** The dialog size the user last resized the panel to; null until they resize once. */
+export interface ExplainPanelSize {
+  width: number;
+  height: number;
+}
+
 export type ActiveExplainStatus = "starting" | "streaming" | "done" | "error" | "canceled";
 
 /** One assistant message of a running explanation, kept separate so partial updates replace. */
@@ -110,8 +116,15 @@ const ExplainHistoryEntrySchema = z.object({
   explanation: z.string(),
 });
 
+const ExplainPanelSizeSchema = z.object({
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+
 const ExplainHistoryPersistedStateSchema = z.strictObject({
   entries: z.array(ExplainHistoryEntrySchema),
+  // Optional so the entries persisted before resizing existed keep parsing.
+  panelSize: ExplainPanelSizeSchema.optional(),
 });
 
 export interface ExplainStartInput {
@@ -128,6 +141,9 @@ interface ExplainStoreState {
   /** Newest first. */
   entries: ExplainHistoryEntry[];
   active: ActiveExplain | null;
+  /** The panel size remembered across dialog opens and app restarts. */
+  panelSize: ExplainPanelSize | null;
+  setPanelSize: (size: ExplainPanelSize) => void;
   start: (input: ExplainStartInput) => void;
   close: () => void;
   removeEntry: (id: string) => void;
@@ -288,6 +304,8 @@ export const useExplainStore = create<ExplainStoreState>()(
     (set) => ({
       entries: [],
       active: null,
+      panelSize: null,
+      setPanelSize: (size) => set({ panelSize: size }),
       start: (input) => {
         const current = useExplainStore.getState().active;
         if (current) disposeSession(current.id);
@@ -320,7 +338,11 @@ export const useExplainStore = create<ExplainStoreState>()(
       name: EXPLAIN_STORE_STORAGE_KEY,
       version: EXPLAIN_STORE_VERSION,
       storage: createValidatedPersistStorage(AsyncStorage, ExplainHistoryPersistedStateSchema),
-      partialize: (state) => ({ entries: state.entries }),
+      partialize: (state) => ({
+        entries: state.entries,
+        // Undefined drops the key from the persisted JSON; null and absent read the same.
+        panelSize: state.panelSize ?? undefined,
+      }),
     },
   ),
 );
