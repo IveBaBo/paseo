@@ -125,6 +125,8 @@ const ExplainHistoryPersistedStateSchema = z.strictObject({
   entries: z.array(ExplainHistoryEntrySchema),
   // Optional so the entries persisted before resizing existed keep parsing.
   panelSize: ExplainPanelSizeSchema.optional(),
+  // Optional so the entries persisted before the language was remembered keep parsing.
+  language: z.enum(["zh", "en", "zh-en"]).optional(),
 });
 
 export interface ExplainStartInput {
@@ -144,6 +146,16 @@ interface ExplainStoreState {
   /** The panel size remembered across dialog opens and app restarts. */
   panelSize: ExplainPanelSize | null;
   setPanelSize: (size: ExplainPanelSize) => void;
+  /**
+   * The language the user last chose for an explanation, remembered across dialog opens and app
+   * restarts; null until a language is first chosen, and then always resolved together with
+   * `DEFAULT_EXPLAIN_LANGUAGE` when a new explanation starts.
+   */
+  language: ExplainLanguage | null;
+  /** Whether the panel is open on the history list alone, without a selection or active explain. */
+  standaloneHistoryOpen: boolean;
+  /** Opens the panel on the history list, from wherever the entry point lives. */
+  openStandaloneHistory: () => void;
   start: (input: ExplainStartInput) => void;
   close: () => void;
   removeEntry: (id: string) => void;
@@ -306,10 +318,16 @@ export const useExplainStore = create<ExplainStoreState>()(
       active: null,
       panelSize: null,
       setPanelSize: (size) => set({ panelSize: size }),
+      language: null,
+      standaloneHistoryOpen: false,
+      openStandaloneHistory: () => set({ standaloneHistoryOpen: true }),
       start: (input) => {
         const current = useExplainStore.getState().active;
         if (current) disposeSession(current.id);
-        const language = input.language ?? DEFAULT_EXPLAIN_LANGUAGE;
+        // The language an explanation runs in: the one this start names, else the last one the
+        // user chose, else the default. Every start remembers its language for the next one.
+        const language =
+          input.language ?? useExplainStore.getState().language ?? DEFAULT_EXPLAIN_LANGUAGE;
         const active: ActiveExplain = {
           id: crypto.randomUUID(),
           serverId: input.serverId,
@@ -322,13 +340,13 @@ export const useExplainStore = create<ExplainStoreState>()(
           messages: [],
           error: null,
         };
-        set({ active });
+        set({ active, language, standaloneHistoryOpen: false });
         void runExplain({ ...input, language, activeId: active.id });
       },
       close: () => {
         const current = useExplainStore.getState().active;
         if (current) disposeSession(current.id);
-        set({ active: null });
+        set({ active: null, standaloneHistoryOpen: false });
       },
       removeEntry: (id) =>
         set((state) => ({ entries: state.entries.filter((entry) => entry.id !== id) })),
@@ -342,6 +360,7 @@ export const useExplainStore = create<ExplainStoreState>()(
         entries: state.entries,
         // Undefined drops the key from the persisted JSON; null and absent read the same.
         panelSize: state.panelSize ?? undefined,
+        language: state.language ?? undefined,
       }),
     },
   ),

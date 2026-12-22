@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SelectionChatActionsSurface } from "./surface.web";
+import { useExplainStore } from "./explain-store";
 import type { SelectionChatActions } from "./use-selection-chat-actions";
 
 beforeEach(() => vi.stubGlobal("React", React));
@@ -17,6 +18,7 @@ afterEach(() => {
   root?.unmount();
   container?.remove();
   window.getSelection()?.removeAllRanges();
+  useExplainStore.setState({ active: null, standaloneHistoryOpen: false });
   root = null;
   container = null;
 });
@@ -45,13 +47,13 @@ function mouseUp(element: HTMLElement) {
   element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
 }
 
-/** The menu's two action wrappers, explain first; labels are covered by the typed catalogs. */
+/** The menu's three action wrappers, explain first; labels are covered by the typed catalogs. */
 async function menuItem(index: number): Promise<HTMLElement> {
   return await vi.waitFor(() => {
     const menus = document.querySelectorAll('div[role="menu"]');
     expect(menus.length).toBe(1);
     const items = [...menus[0].children];
-    expect(items.length).toBe(2);
+    expect(items.length).toBe(3);
     const item = items[index] as HTMLElement;
     if (!item.textContent) throw new Error("Menu item has no label");
     return item;
@@ -98,6 +100,29 @@ describe("SelectionChatActionsSurface", () => {
     const explain = await menuItem(0);
     await page.elementLocator(explain).click();
     expect(actions.explain).toHaveBeenCalledWith("hello selection", "notes.md");
+  });
+
+  it("opens the explanation history from the menu's third button", async () => {
+    const actions = stubActions();
+    mountSurface(actions);
+    const selectable = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>("[data-testid='selectable']");
+      if (!element) throw new Error("not mounted");
+      return element;
+    });
+
+    selectContents(selectable);
+    mouseUp(selectable);
+
+    const history = await menuItem(2);
+    await page.elementLocator(history).click();
+    expect(useExplainStore.getState().standaloneHistoryOpen).toBe(true);
+    // The menu stood down; the actions were not spent on it.
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('div[role="menu"]').length).toBe(0);
+    });
+    expect(actions.explain).not.toHaveBeenCalled();
+    expect(actions.quote).not.toHaveBeenCalled();
   });
 
   it("dismisses on Escape and offers nothing without actions", async () => {

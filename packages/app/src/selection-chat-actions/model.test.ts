@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BILINGUAL_EXPLAIN_INSTRUCTION, buildExplainPrompt, quoteSelection } from "./model";
+import {
+  BILINGUAL_EXPLAIN_INSTRUCTION,
+  buildExplainPrompt,
+  DEFAULT_EXPLAIN_LANGUAGE,
+  quoteSelection,
+} from "./model";
 
 describe("quoteSelection", () => {
   it("quotes each selected line and leaves room to type", () => {
@@ -18,13 +23,20 @@ describe("buildExplainPrompt", () => {
     expect(prompt.endsWith("> selected text")).toBe(true);
   });
 
-  it("instructs the model to answer in English/Chinese paired paragraphs", () => {
-    const prompt = buildExplainPrompt("selected text", "notes.md");
+  it("instructs the model to answer in English/Chinese paired paragraphs when asked bilingually", () => {
+    const prompt = buildExplainPrompt("selected text", "notes.md", "zh-en");
     // The bilingual contract: English paragraph first, then its Chinese counterpart, no mixing.
     expect(prompt).toContain(BILINGUAL_EXPLAIN_INSTRUCTION);
     expect(prompt).toContain("English paragraph first");
     expect(prompt).toContain("Chinese paragraph");
     expect(prompt).toContain("never mix the two languages");
+  });
+
+  it("defaults to answering in Chinese", () => {
+    expect(DEFAULT_EXPLAIN_LANGUAGE).toBe("zh");
+    const prompt = buildExplainPrompt("selected text", "notes.md");
+    expect(prompt).toContain("Write the explanation in Chinese.");
+    expect(prompt).not.toContain(BILINGUAL_EXPLAIN_INSTRUCTION);
   });
 
   it("instructs the model to answer in Chinese only", () => {

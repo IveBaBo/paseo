@@ -59,10 +59,10 @@ export const BILINGUAL_EXPLAIN_INSTRUCTION =
   "pairs in step until the explanation is complete, and never mix the two languages inside " +
   "one paragraph.";
 
-/** The language an explanation is answered in; the default is the historical bilingual pairing. */
+/** The language an explanation is answered in; the default answers in Chinese. */
 export type ExplainLanguage = "zh" | "en" | "zh-en";
 
-export const DEFAULT_EXPLAIN_LANGUAGE: ExplainLanguage = "zh-en";
+export const DEFAULT_EXPLAIN_LANGUAGE: ExplainLanguage = "zh";
 
 /** Fixed English instructions per language, so every user sends the model the same contract. */
 const EXPLAIN_LANGUAGE_INSTRUCTIONS: Record<ExplainLanguage, string> = {

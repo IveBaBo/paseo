@@ -223,9 +223,9 @@ export function ExplainDialog() {
   const clearHistory = useExplainStore((state) => state.clearHistory);
   const storedPanelSize = useExplainStore((state) => state.panelSize);
   const setPanelSize = useExplainStore((state) => state.setPanelSize);
+  const standaloneHistoryOpen = useExplainStore((state) => state.standaloneHistoryOpen);
   const [pinned, setPinned] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [standaloneHistoryOpen, setStandaloneHistoryOpen] = useState(false);
   const [viewingEntryId, setViewingEntryId] = useState<string | null>(null);
   const [position, setPosition] = useState<PanelPosition>(() => defaultPanelPosition(null));
   /** The size while a resize drag is running; committed to the store when it ends. */
@@ -259,13 +259,23 @@ export function ExplainDialog() {
     if (activeId) {
       setHistoryOpen(false);
       setViewingEntryId(null);
+      // The panel is now the explanation's, not the standalone history view's.
+      useExplainStore.setState({ standaloneHistoryOpen: false });
     }
   }, [activeId]);
+
+  // The panel opened on the history list from outside (the selection menu's history button)
+  // starts on the list, the way the in-panel history toggle does.
+  useEffect(() => {
+    if (standaloneHistoryOpen) {
+      setViewingEntryId(null);
+      setHistoryOpen(true);
+    }
+  }, [standaloneHistoryOpen]);
 
   const closeAll = useCallback(() => {
     setHistoryOpen(false);
     setViewingEntryId(null);
-    setStandaloneHistoryOpen(false);
     setPinned(false);
     closeExplain();
   }, [closeExplain]);
@@ -276,11 +286,6 @@ export function ExplainDialog() {
   const handleToggleHistory = useCallback(() => {
     setViewingEntryId(null);
     setHistoryOpen((value) => !value);
-  }, []);
-  const handleOpenStandaloneHistory = useCallback(() => {
-    setViewingEntryId(null);
-    setHistoryOpen(true);
-    setStandaloneHistoryOpen(true);
   }, []);
   const handleBack = useCallback(() => {
     setViewingEntryId(null);
@@ -492,12 +497,8 @@ export function ExplainDialog() {
     );
   }
 
-  // Closed, the history stays reachable: a small dock at the right edge opens the panel on the
-  // history list without needing a selection or a running explanation.
-  return createPortal(
-    <ThemedExplainHistoryDock label={labels.history} onPress={handleOpenStandaloneHistory} />,
-    document.body,
-  );
+  // Closed, the panel is gone entirely: the history entry point lives in the selection menu.
+  return null;
 }
 
 interface ExplainDialogPanelProps {
@@ -604,44 +605,6 @@ function resizeHandleBar(theme: Theme): CSSProperties {
     color: theme.colors.foregroundMuted,
   };
 }
-
-/**
- * The always-there history entry while the panel is closed: a small dock on the right edge,
- * vertically centered — the spot the panel itself occupies when it is open, so it never
- * competes with the composer or the header for space.
- */
-function ExplainHistoryDock(props: { label: string; onPress(): void; theme: Theme }) {
-  const frame = useMemo<CSSProperties>(
-    () => ({
-      position: "fixed",
-      right: VIEWPORT_INSET_PX,
-      top: "50%",
-      transform: "translateY(-50%)",
-      zIndex: PANEL_Z_INDEX - 1,
-      backgroundColor: props.theme.colors.surface1,
-      border: `${props.theme.borderWidth[1]}px solid ${props.theme.colors.borderAccent}`,
-      borderRadius: props.theme.borderRadius.lg,
-      boxShadow: webBoxShadow(props.theme.shadow.md),
-      padding: props.theme.spacing[1],
-    }),
-    [props.theme],
-  );
-  return (
-    <div style={frame} data-explain-history-dock="true">
-      <Button
-        variant="ghost"
-        size="sm"
-        accessibilityLabel={props.label}
-        onPress={props.onPress}
-        leftIcon={History}
-      />
-    </div>
-  );
-}
-
-const ThemedExplainHistoryDock = withUnistyles(ExplainHistoryDock, (theme: Theme) => ({
-  theme,
-}));
 
 /** The panel's content: one history entry, the history list, or the live explanation. */
 function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {

@@ -107,18 +107,20 @@ function expectRectSize(actual: number, expected: number) {
 
 describe("ExplainDialog", () => {
   beforeEach(() => {
-    useExplainStore.setState({ entries: [], active: null, panelSize: null });
+    useExplainStore.setState({
+      entries: [],
+      active: null,
+      panelSize: null,
+      language: null,
+      standaloneHistoryOpen: false,
+    });
   });
 
-  it("renders the history dock while closed, and nothing but it", async () => {
+  it("renders nothing while closed — the old history dock is gone", async () => {
     mountDialog();
-    const dock = await vi.waitFor(() => {
-      const element = document.querySelector<HTMLElement>('[data-explain-history-dock="true"]');
-      if (!element) throw new Error("no history dock");
-      return element;
-    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
-    expect(dock.querySelector('[aria-label="Explanation history"]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-explain-history-dock="true"]').length).toBe(0);
   });
 
   it("renders nothing until an explanation is active", async () => {
@@ -517,7 +519,7 @@ describe("ExplainDialog", () => {
     expectRectSize(panel.getBoundingClientRect().width, 380);
   });
 
-  it("opens history from the persistent dock with no selection and no active explanation", async () => {
+  it("opens history on demand with no selection and no active explanation", async () => {
     mountDialog();
     setEntries([
       {
@@ -530,14 +532,7 @@ describe("ExplainDialog", () => {
       },
     ]);
 
-    const dockButton = await vi.waitFor(() => {
-      const button = document.querySelector<HTMLElement>(
-        '[data-explain-history-dock="true"] [aria-label="Explanation history"]',
-      );
-      if (!button) throw new Error("no dock button");
-      return button;
-    });
-    await page.elementLocator(dockButton).click();
+    useExplainStore.getState().openStandaloneHistory();
 
     const panel = await dialog();
     await vi.waitFor(() => {
@@ -546,8 +541,6 @@ describe("ExplainDialog", () => {
     // The row names when, where, and in which language the explanation ran.
     expect(panel.textContent).toContain("Chinese + English");
     expect(panel.textContent).toContain("notes.md");
-    // While the panel is open the dock stands down.
-    expect(document.querySelectorAll('[data-explain-history-dock="true"]').length).toBe(0);
 
     const entryRow = await waitForButtonText(panel, "the fibonacci spiral");
     await page.elementLocator(entryRow).click();
@@ -567,7 +560,33 @@ describe("ExplainDialog", () => {
     pressEscape();
     await vi.waitFor(() => {
       expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
-      expect(document.querySelectorAll('[data-explain-history-dock="true"]').length).toBe(1);
+      expect(useExplainStore.getState().standaloneHistoryOpen).toBe(false);
     });
+  });
+
+  it("a new explanation takes over a panel that was opened on history alone", async () => {
+    mountDialog();
+    setEntries([
+      {
+        id: "entry-1",
+        createdAt: "2026-12-17T10:00:00Z",
+        source: "notes.md",
+        selection: "the fibonacci spiral",
+        language: "zh-en",
+        explanation: "A growth pattern seen in shells.",
+      },
+    ]);
+    useExplainStore.getState().openStandaloneHistory();
+    const panel = await dialog();
+    await vi.waitFor(() => {
+      expect(panel.textContent).toContain("Clear history");
+    });
+
+    setActive();
+    await vi.waitFor(() => {
+      expect(panel.textContent).not.toContain("Clear history");
+      expect(panel.textContent).toContain("A growth pattern seen in shells.");
+    });
+    expect(useExplainStore.getState().standaloneHistoryOpen).toBe(false);
   });
 });

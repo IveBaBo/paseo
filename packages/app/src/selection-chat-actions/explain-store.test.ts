@@ -109,7 +109,12 @@ describe("explain channel", () => {
   let emit: (message: SessionOutboundMessage) => void;
 
   beforeEach(() => {
-    useExplainStore.setState({ entries: [], active: null });
+    useExplainStore.setState({
+      entries: [],
+      active: null,
+      language: null,
+      standaloneHistoryOpen: false,
+    });
     const agent: Agent = {
       serverId: SERVER_ID,
       id: CHAT_AGENT_ID,
@@ -219,9 +224,9 @@ describe("explain channel", () => {
     expect(sentAgentId).toBe(EXPLAIN_AGENT_ID);
     expect(sentText).toContain("the fibonacci spiral");
     expect(sentText).toContain("notes.md");
-    // The explain channel carries the bilingual output contract on every send.
-    expect(sentText).toContain("English paragraph first");
-    expect(sentText).toContain("Chinese paragraph");
+    // The default language is Chinese.
+    expect(sentText).toContain("Write the explanation in Chinese.");
+    expect(sentText).not.toContain("English paragraph first");
 
     stream(agentStream({ type: "turn_started", provider: "codex" }));
     stream(
@@ -253,9 +258,9 @@ describe("explain channel", () => {
     expect(entries[0].source).toBe("notes.md");
     expect(entries[0].selection).toBe("the fibonacci spiral");
     expect(entries[0].explanation).toBe("A growth pattern seen in shells");
-    // Omitting the language keeps the historical default: the bilingual pairing.
-    expect(useExplainStore.getState().active?.language).toBe("zh-en");
-    expect(entries[0].language).toBe("zh-en");
+    // Omitting the language uses the default: Chinese.
+    expect(useExplainStore.getState().active?.language).toBe("zh");
+    expect(entries[0].language).toBe("zh");
 
     // The explain agent is discarded once its answer landed.
     await vi.waitFor(() => {
@@ -353,6 +358,34 @@ describe("explain channel", () => {
       expect(useExplainStore.getState().entries[0]?.language).toBe("zh");
     });
   });
+
+  it("remembers the last chosen language for the next explanation", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "first selection",
+      source: "notes.md",
+      language: "en",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+
+    // A new explanation without an explicit language reuses the remembered one.
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "second selection",
+      source: "notes.md",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(2);
+    });
+    const [, sentText] = sendAgentMessage.mock.calls[1] as [string, string];
+    expect(sentText).toContain("Write the explanation in English.");
+    expect(useExplainStore.getState().active?.language).toBe("en");
+    expect(useExplainStore.getState().language).toBe("en");
+  });
 });
 
 describe("explain panel size", () => {
@@ -363,5 +396,15 @@ describe("explain panel size", () => {
   it("remembers the size the panel was resized to", () => {
     useExplainStore.getState().setPanelSize({ width: 400, height: 480 });
     expect(useExplainStore.getState().panelSize).toEqual({ width: 400, height: 480 });
+  });
+});
+
+describe("standalone history", () => {
+  it("opens on demand and closes with the panel", () => {
+    useExplainStore.setState({ entries: [], active: null, standaloneHistoryOpen: false });
+    useExplainStore.getState().openStandaloneHistory();
+    expect(useExplainStore.getState().standaloneHistoryOpen).toBe(true);
+    useExplainStore.getState().close();
+    expect(useExplainStore.getState().standaloneHistoryOpen).toBe(false);
   });
 });

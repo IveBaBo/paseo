@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { Theme } from "@/styles/theme";
 import { readSelectionInContainer } from "./model";
+import { useExplainStore } from "./explain-store";
 import type { SelectionChatActions } from "./use-selection-chat-actions";
 
 interface SelectionChatActionsSurfaceProps {
@@ -31,16 +32,16 @@ const DISPLAY_CONTENTS: CSSProperties = { display: "contents" };
 /** Estimated, not measured: it only decides whether the menu fits above the selection. */
 const MENU_HEIGHT = 44;
 /** Half the menu's estimated width, to keep the centered menu inside the viewport. */
-const MENU_HALF_WIDTH = 80;
+const MENU_HALF_WIDTH = 130;
 const MENU_GAP = 6;
 const VIEWPORT_MARGIN = 8;
 const MENU_BORDER_WIDTH_PX = 1;
 const MENU_Z_INDEX = 1000;
 
 /**
- * Offers the chat actions on a text selection: a small menu of Explain and Quote buttons floats
- * beside a non-empty selection made with the mouse inside this surface. It never takes focus and
- * never edits the surface it floats over — the buttons swallow their own mousedown, so the
+ * Offers the chat actions on a text selection: a small menu of Explain, Quote and History buttons
+ * floats beside a non-empty selection made with the mouse inside this surface. It never takes focus
+ * and never edits the surface it floats over — the buttons swallow their own mousedown, so the
  * selection and an editor's state survive until the action has read them. Esc, a click elsewhere,
  * a scroll, or the selection collapsing (typing, clearing) dismisses it.
  */
@@ -120,6 +121,12 @@ export function SelectionChatActionsSurface({
 
   const handleExplain = useCallback(() => runAction("explain"), [runAction]);
   const handleQuote = useCallback(() => runAction("quote"), [runAction]);
+  // History needs neither the selection nor a chat target, but it lives in the menu so the three
+  // selection actions stay in one place; the panel opens on the history list.
+  const handleOpenHistory = useCallback(() => {
+    closeMenu();
+    useExplainStore.getState().openStandaloneHistory();
+  }, [closeMenu]);
 
   return (
     <div ref={containerRef} style={DISPLAY_CONTENTS} onMouseUp={handleMouseUp}>
@@ -132,8 +139,10 @@ export function SelectionChatActionsSurface({
               left={menu.x}
               explainLabel={t("selectionActions.explain")}
               quoteLabel={t("selectionActions.quote")}
+              historyLabel={t("selectionActions.dialog.history")}
               onExplain={handleExplain}
               onQuote={handleQuote}
+              onOpenHistory={handleOpenHistory}
             />,
             document.body,
           )
@@ -148,8 +157,10 @@ interface SelectionMenuProps {
   left: number;
   explainLabel: string;
   quoteLabel: string;
+  historyLabel: string;
   onExplain(): void;
   onQuote(): void;
+  onOpenHistory(): void;
   theme: Theme;
 }
 
@@ -171,8 +182,10 @@ function SelectionMenu({
   left,
   explainLabel,
   quoteLabel,
+  historyLabel,
   onExplain,
   onQuote,
+  onOpenHistory,
   theme,
 }: SelectionMenuProps) {
   const frame = useMemo<CSSProperties>(
@@ -203,6 +216,11 @@ function SelectionMenu({
       <div onMouseDown={keepSelection}>
         <Button variant="secondary" size="sm" onPress={onQuote}>
           {quoteLabel}
+        </Button>
+      </div>
+      <div onMouseDown={keepSelection}>
+        <Button variant="secondary" size="sm" onPress={onOpenHistory}>
+          {historyLabel}
         </Button>
       </div>
     </div>
