@@ -14,6 +14,7 @@ import { ScrollView, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { AppearanceText } from "@/appearance/text";
 import type { Theme } from "@/styles/theme";
@@ -23,6 +24,7 @@ import {
   type ActiveExplain,
   type ExplainHistoryEntry,
 } from "./explain-store";
+import type { ExplainLanguage } from "./model";
 
 const PANEL_MAX_WIDTH_PX = 456;
 const PANEL_MAX_HEIGHT_PX = 720;
@@ -52,6 +54,9 @@ interface ExplainDialogLabels {
   working: string;
   failed: string;
   canceled: string;
+  languageZh: string;
+  languageEn: string;
+  languageZhEn: string;
 }
 
 interface PanelPosition {
@@ -101,6 +106,10 @@ const stylesheet = StyleSheet.create((theme) => ({
   },
   backRow: {
     marginBottom: theme.spacing[2],
+  },
+  languageRow: {
+    marginBottom: theme.spacing[3],
+    alignSelf: "flex-start",
   },
 }));
 
@@ -231,6 +240,18 @@ export function ExplainDialog() {
   const handleOpenEntry = useCallback((id: string) => {
     setViewingEntryId(id);
   }, []);
+  const handleLanguageChange = useCallback((language: ExplainLanguage) => {
+    const current = useExplainStore.getState().active;
+    if (!current || current.language === language) return;
+    // Switching language asks the same selection again; the settled answer stays in history.
+    useExplainStore.getState().start({
+      serverId: current.serverId,
+      sourceAgentId: current.sourceAgentId,
+      selection: current.selection,
+      source: current.source,
+      language,
+    });
+  }, []);
 
   const handleWindowPointerMove = useCallback((event: PointerEvent) => {
     const drag = dragRef.current;
@@ -314,6 +335,9 @@ export function ExplainDialog() {
       working: t("selectionActions.dialog.working"),
       failed: t("selectionActions.dialog.failed"),
       canceled: t("selectionActions.dialog.canceled"),
+      languageZh: t("selectionActions.languageZh"),
+      languageEn: t("selectionActions.languageEn"),
+      languageZhEn: t("selectionActions.languageZhEn"),
     }),
     [t],
   );
@@ -340,6 +364,7 @@ export function ExplainDialog() {
       onBack={handleBack}
       onOpenEntry={handleOpenEntry}
       onClearHistory={clearHistory}
+      onLanguageChange={handleLanguageChange}
     />,
     document.body,
   );
@@ -361,6 +386,7 @@ interface ExplainDialogPanelProps {
   onBack(): void;
   onOpenEntry(id: string): void;
   onClearHistory(): void;
+  onLanguageChange(language: ExplainLanguage): void;
   theme: Theme;
 }
 
@@ -427,7 +453,14 @@ function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {
     );
   }
   if (props.active) {
-    return <ExplainDialogLiveBody active={props.active} labels={props.labels} theme={theme} />;
+    return (
+      <ExplainDialogLiveBody
+        active={props.active}
+        labels={props.labels}
+        theme={theme}
+        onLanguageChange={props.onLanguageChange}
+      />
+    );
   }
   return null;
 }
@@ -476,10 +509,24 @@ function ExplainDialogLiveBody(props: {
   active: ActiveExplain;
   labels: ExplainDialogLabels;
   theme: Theme;
+  onLanguageChange(language: ExplainLanguage): void;
 }) {
-  const { active, theme } = props;
+  const { active, theme, labels } = props;
+  const languageOptions = [
+    { value: "zh-en" as const, label: labels.languageZhEn },
+    { value: "zh" as const, label: labels.languageZh },
+    { value: "en" as const, label: labels.languageEn },
+  ];
   return (
     <div style={bodyScroll(theme)}>
+      <View style={stylesheet.languageRow}>
+        <SegmentedControl
+          options={languageOptions}
+          value={active.language}
+          onValueChange={props.onLanguageChange}
+          size="sm"
+        />
+      </View>
       <ExplainSelectionBlock selection={active.selection} />
       <ExplainLiveContent active={active} labels={props.labels} />
     </div>

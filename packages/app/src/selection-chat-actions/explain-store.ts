@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import { useSessionStore } from "@/stores/session-store";
-import { buildExplainPrompt } from "./model";
+import { buildExplainPrompt, DEFAULT_EXPLAIN_LANGUAGE, type ExplainLanguage } from "./model";
 
 /**
  * The label every explain-channel background agent carries. The agents are deleted as soon as
@@ -32,6 +32,8 @@ export interface ExplainHistoryEntry {
   /** Where the selection came from, as named in the request. */
   source: string;
   selection: string;
+  /** The language this explanation was asked in; pre-language-selection entries were bilingual. */
+  language: ExplainLanguage;
   explanation: string;
 }
 
@@ -50,6 +52,7 @@ export interface ActiveExplain {
   sourceAgentId: string;
   source: string;
   selection: string;
+  language: ExplainLanguage;
   status: ActiveExplainStatus;
   /** The background explain agent's id, once the daemon accepted the creation. */
   agentId: string | null;
@@ -102,6 +105,8 @@ const ExplainHistoryEntrySchema = z.object({
   createdAt: z.string(),
   source: z.string(),
   selection: z.string(),
+  // Entries persisted before the language selector existed were all bilingual.
+  language: z.enum(["zh", "en", "zh-en"]).default("zh-en"),
   explanation: z.string(),
 });
 
@@ -115,6 +120,8 @@ export interface ExplainStartInput {
   sourceAgentId: string;
   selection: string;
   source: string;
+  /** The language to answer in; omitted means the default bilingual pairing. */
+  language?: ExplainLanguage;
 }
 
 interface ExplainStoreState {
@@ -173,6 +180,7 @@ function settleExplain(
         createdAt: new Date().toISOString(),
         source: active.source,
         selection: active.selection,
+        language: active.language,
         explanation: activeExplanation(active),
       };
       return {
@@ -205,8 +213,10 @@ function failExplain(activeId: string, error: unknown): void {
   disposeSession(activeId);
 }
 
-async function runExplain(input: ExplainStartInput & { activeId: string }): Promise<void> {
-  const { serverId, sourceAgentId, selection, source, activeId } = input;
+async function runExplain(
+  input: ExplainStartInput & { activeId: string; language: ExplainLanguage },
+): Promise<void> {
+  const { serverId, sourceAgentId, selection, source, language, activeId } = input;
 
   let client: DaemonClient | null = null;
   try {
@@ -265,7 +275,7 @@ async function runExplain(input: ExplainStartInput & { activeId: string }): Prom
       release: () => subscription.release(),
     });
     await subscription.ready;
-    await client.sendAgentMessage(created.id, buildExplainPrompt(selection, source), {
+    await client.sendAgentMessage(created.id, buildExplainPrompt(selection, source, language), {
       messageId: crypto.randomUUID(),
     });
   } catch (error) {
@@ -281,19 +291,21 @@ export const useExplainStore = create<ExplainStoreState>()(
       start: (input) => {
         const current = useExplainStore.getState().active;
         if (current) disposeSession(current.id);
+        const language = input.language ?? DEFAULT_EXPLAIN_LANGUAGE;
         const active: ActiveExplain = {
           id: crypto.randomUUID(),
           serverId: input.serverId,
           sourceAgentId: input.sourceAgentId,
           source: input.source,
           selection: input.selection,
+          language,
           status: "starting",
           agentId: null,
           messages: [],
           error: null,
         };
         set({ active });
-        void runExplain({ ...input, activeId: active.id });
+        void runExplain({ ...input, language, activeId: active.id });
       },
       close: () => {
         const current = useExplainStore.getState().active;

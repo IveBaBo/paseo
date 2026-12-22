@@ -36,21 +36,22 @@ function mountDialog() {
   );
 }
 
-function setActive(overrides: Partial<ActiveExplain> = {}) {
-  useExplainStore.setState({
-    active: {
-      id: "explain-test",
-      serverId: "server-1",
-      sourceAgentId: "chat-agent",
-      source: "notes.md",
-      selection: "the fibonacci spiral",
-      status: "streaming",
-      agentId: "explain-agent",
-      messages: [{ messageId: "m-1", text: "A growth pattern seen in shells." }],
-      error: null,
-      ...overrides,
-    },
-  });
+function setActive(overrides: Partial<ActiveExplain> = {}): ActiveExplain {
+  const active: ActiveExplain = {
+    id: "explain-test",
+    serverId: "server-1",
+    sourceAgentId: "chat-agent",
+    source: "notes.md",
+    selection: "the fibonacci spiral",
+    language: "zh-en",
+    status: "streaming",
+    agentId: "explain-agent",
+    messages: [{ messageId: "m-1", text: "A growth pattern seen in shells." }],
+    error: null,
+    ...overrides,
+  };
+  useExplainStore.setState({ active });
+  return active;
 }
 
 function setEntries(entries: ExplainHistoryEntry[]) {
@@ -325,6 +326,7 @@ describe("ExplainDialog", () => {
         createdAt: "2026-12-17T10:00:00Z",
         source: "notes.md",
         selection: "the fibonacci spiral",
+        language: "zh-en",
         explanation: "A growth pattern seen in shells.",
       },
     ]);
@@ -347,5 +349,37 @@ describe("ExplainDialog", () => {
     await vi.waitFor(() => {
       expect(panel.textContent).toContain("the fibonacci spiral");
     });
+  });
+
+  it("offers the three languages and re-asks the same selection when one is switched to", async () => {
+    mountDialog();
+    const before = setActive();
+
+    const panel = await dialog();
+    const languageSegment = (label: string): HTMLElement => {
+      const segment = [...panel.querySelectorAll<HTMLElement>('[role="button"]')].find(
+        (element) => element.textContent?.trim() === label,
+      );
+      if (!segment) throw new Error(`no language segment ${label}`);
+      return segment;
+    };
+    // The default is the historical bilingual pairing, and all three languages are offered.
+    await vi.waitFor(() => {
+      expect(languageSegment("Chinese + English")).toBeTruthy();
+      expect(languageSegment("Chinese")).toBeTruthy();
+      expect(languageSegment("English")).toBeTruthy();
+    });
+    expect(languageSegment("Chinese + English").getAttribute("aria-selected")).toBe("true");
+
+    // Switching language restarts the explanation of the same selection in the new language.
+    await page.elementLocator(languageSegment("Chinese")).click();
+    const active = await vi.waitFor(() => {
+      const current = useExplainStore.getState().active;
+      if (!current || current.language !== "zh") throw new Error("language not switched");
+      return current;
+    });
+    expect(active.selection).toBe(before.selection);
+    expect(active.source).toBe(before.source);
+    expect(active.id).not.toBe(before.id);
   });
 });

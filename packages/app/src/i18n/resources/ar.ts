@@ -3865,6 +3865,9 @@ export const ar: TranslationResources = {
     quote: "اقتباس",
     explainPrompt: "اشرح التحديد التالي (من {{source}}):",
     chatSource: "المحادثة",
+    languageZh: "بالصينية",
+    languageEn: "بالإنجليزية",
+    languageZhEn: "بالصينية والإنجليزية",
     dialog: {
       pin: "إبقاء الشرح مفتوحًا",
       unpin: "السماح بالإغلاق بالنقر خارجًا",

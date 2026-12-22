@@ -3915,6 +3915,9 @@ export const fr: TranslationResources = {
     quote: "Citer",
     explainPrompt: "Explique la sélection suivante (de {{source}}) :",
     chatSource: "la discussion",
+    languageZh: "chinois",
+    languageEn: "anglais",
+    languageZhEn: "chinois + anglais",
     dialog: {
       pin: "Garder l'explication ouverte",
       unpin: "Autoriser la fermeture en cliquant à l'extérieur",

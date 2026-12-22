@@ -3987,6 +3987,9 @@ export const en = {
     quote: "Quote",
     explainPrompt: "Explain the following selection (from {{source}}):",
     chatSource: "the chat",
+    languageZh: "Chinese",
+    languageEn: "English",
+    languageZhEn: "Chinese + English",
     dialog: {
       pin: "Keep the explanation open",
       unpin: "Allow clicking away to close",

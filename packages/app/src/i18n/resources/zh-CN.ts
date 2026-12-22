@@ -3781,6 +3781,9 @@ export const zhCN: TranslationResources = {
     quote: "引用",
     explainPrompt: "请讲解以下选中的内容（来源：{{source}}）：",
     chatSource: "聊天记录",
+    languageZh: "中文",
+    languageEn: "英文",
+    languageZhEn: "中文加英文",
     dialog: {
       pin: "钉住讲解",
       unpin: "允许点击外部关闭",

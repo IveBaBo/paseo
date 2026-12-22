@@ -34,6 +34,7 @@ function baseActive(overrides: Partial<ActiveExplain> = {}): ActiveExplain {
     sourceAgentId: CHAT_AGENT_ID,
     source: "notes.md",
     selection: "the fibonacci spiral",
+    language: "zh-en",
     status: "streaming",
     agentId: EXPLAIN_AGENT_ID,
     messages: [],
@@ -252,6 +253,9 @@ describe("explain channel", () => {
     expect(entries[0].source).toBe("notes.md");
     expect(entries[0].selection).toBe("the fibonacci spiral");
     expect(entries[0].explanation).toBe("A growth pattern seen in shells");
+    // Omitting the language keeps the historical default: the bilingual pairing.
+    expect(useExplainStore.getState().active?.language).toBe("zh-en");
+    expect(entries[0].language).toBe("zh-en");
 
     // The explain agent is discarded once its answer landed.
     await vi.waitFor(() => {
@@ -315,6 +319,38 @@ describe("explain channel", () => {
     expect(useExplainStore.getState().entries).toHaveLength(0);
     await vi.waitFor(() => {
       expect(deleteAgent).toHaveBeenCalledWith(EXPLAIN_AGENT_ID);
+    });
+  });
+
+  it("passes the requested language through to the prompt, the active explain, and history", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "closure semantics",
+      source: "notes.md",
+      language: "zh",
+    });
+
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    const [, sentText] = sendAgentMessage.mock.calls[0] as [string, string];
+    expect(sentText).toContain("Write the explanation in Chinese.");
+    expect(sentText).not.toContain("English paragraph first");
+    expect(useExplainStore.getState().active?.language).toBe("zh");
+
+    stream(agentStream({ type: "turn_started", provider: "codex" }));
+    stream(
+      agentStream({
+        type: "timeline",
+        item: { type: "assistant_message", text: "一种闭包语义" },
+        provider: "codex",
+      }),
+    );
+    stream(agentStream({ type: "turn_completed", provider: "codex" }));
+
+    await vi.waitFor(() => {
+      expect(useExplainStore.getState().entries[0]?.language).toBe("zh");
     });
   });
 });

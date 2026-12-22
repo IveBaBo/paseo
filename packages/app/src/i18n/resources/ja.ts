@@ -3871,6 +3871,9 @@ export const ja: TranslationResources = {
     quote: "引用",
     explainPrompt: "次の選択部分を解説してください（出典：{{source}}）：",
     chatSource: "チャット",
+    languageZh: "中国語",
+    languageEn: "英語",
+    languageZhEn: "中国語＋英語",
     dialog: {
       pin: "解説を固定しておく",
       unpin: "外側クリックで閉じることを許可",

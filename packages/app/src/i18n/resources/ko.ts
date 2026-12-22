@@ -3855,6 +3855,9 @@ export const ko: TranslationResources = {
     quote: "인용",
     explainPrompt: "다음 선택한 내용을 설명해 주세요(출처: {{source}}):",
     chatSource: "채팅",
+    languageZh: "중국어",
+    languageEn: "영어",
+    languageZhEn: "중국어＋영어",
     dialog: {
       pin: "설명 고정해 두기",
       unpin: "바깥 클릭으로 닫기 허용",

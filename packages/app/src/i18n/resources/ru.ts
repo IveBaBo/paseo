@@ -3899,6 +3899,9 @@ export const ru: TranslationResources = {
     quote: "Цитировать",
     explainPrompt: "Объясни следующее выделение (из {{source}}):",
     chatSource: "чат",
+    languageZh: "китайский",
+    languageEn: "английский",
+    languageZhEn: "китайский + английский",
     dialog: {
       pin: "Оставить объяснение открытым",
       unpin: "Разрешить закрытие кликом снаружи",

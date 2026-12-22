@@ -49,9 +49,9 @@ export function quoteSelection(text: string): string {
 }
 
 /**
- * The explanation's required shape: every point is an English paragraph followed immediately by
- * its Chinese counterpart, in pairs, with no mixing inside a paragraph. A fixed instruction —
- * not localized — so the model receives the same contract from every user of the app.
+ * The explanation's required bilingual shape: every point is an English paragraph followed
+ * immediately by its Chinese counterpart, in pairs, with no mixing inside a paragraph. A fixed
+ * instruction — not localized — so the model receives the same contract from every user of the app.
  */
 export const BILINGUAL_EXPLAIN_INSTRUCTION =
   "Format the explanation as paired paragraphs: for each point, write the English paragraph " +
@@ -59,9 +59,25 @@ export const BILINGUAL_EXPLAIN_INSTRUCTION =
   "pairs in step until the explanation is complete, and never mix the two languages inside " +
   "one paragraph.";
 
+/** The language an explanation is answered in; the default is the historical bilingual pairing. */
+export type ExplainLanguage = "zh" | "en" | "zh-en";
+
+export const DEFAULT_EXPLAIN_LANGUAGE: ExplainLanguage = "zh-en";
+
+/** Fixed English instructions per language, so every user sends the model the same contract. */
+const EXPLAIN_LANGUAGE_INSTRUCTIONS: Record<ExplainLanguage, string> = {
+  zh: "Write the explanation in Chinese.",
+  en: "Write the explanation in English.",
+  "zh-en": BILINGUAL_EXPLAIN_INSTRUCTION,
+};
+
 /** The message the Explain action sends: an instruction carrying the source, then the selection. */
-export function buildExplainPrompt(selection: string, source: string): string {
+export function buildExplainPrompt(
+  selection: string,
+  source: string,
+  language: ExplainLanguage = DEFAULT_EXPLAIN_LANGUAGE,
+): string {
   return `${i18n.t("selectionActions.explainPrompt", {
     source,
-  })}\n\n${BILINGUAL_EXPLAIN_INSTRUCTION}\n\n${quoteSelection(selection).trimEnd()}`;
+  })}\n\n${EXPLAIN_LANGUAGE_INSTRUCTIONS[language]}\n\n${quoteSelection(selection).trimEnd()}`;
 }

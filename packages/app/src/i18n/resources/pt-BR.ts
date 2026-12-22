@@ -3884,6 +3884,9 @@ export const ptBR: TranslationResources = {
     quote: "Citar",
     explainPrompt: "Explique a seleção a seguir (de {{source}}):",
     chatSource: "o chat",
+    languageZh: "chinês",
+    languageEn: "inglês",
+    languageZhEn: "chinês + inglês",
     dialog: {
       pin: "Manter a explicação aberta",
       unpin: "Permitir fechar clicando fora",

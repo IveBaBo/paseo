@@ -26,4 +26,16 @@ describe("buildExplainPrompt", () => {
     expect(prompt).toContain("Chinese paragraph");
     expect(prompt).toContain("never mix the two languages");
   });
+
+  it("instructs the model to answer in Chinese only", () => {
+    const prompt = buildExplainPrompt("selected text", "notes.md", "zh");
+    expect(prompt).toContain("Write the explanation in Chinese.");
+    expect(prompt).not.toContain(BILINGUAL_EXPLAIN_INSTRUCTION);
+  });
+
+  it("instructs the model to answer in English only", () => {
+    const prompt = buildExplainPrompt("selected text", "notes.md", "en");
+    expect(prompt).toContain("Write the explanation in English.");
+    expect(prompt).not.toContain(BILINGUAL_EXPLAIN_INSTRUCTION);
+  });
 });
