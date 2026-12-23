@@ -4005,6 +4005,11 @@ export const en = {
       clearHistoryConfirm: "Confirm clear",
       removeEntry: "Delete this entry",
       emptyHistory: "No explanations yet",
+      emptyHistoryHint:
+        "Select text anywhere and choose Explain — your explanations will collect here.",
+      historyToday: "Today",
+      historyYesterday: "Yesterday",
+      historyEarlier: "Earlier",
       working: "Explaining…",
       stop: "Stop",
       failed: "Explanation failed",

@@ -3933,6 +3933,11 @@ export const fr: TranslationResources = {
       clearHistoryConfirm: "Confirmer l'effacement",
       removeEntry: "Supprimer cette entrée",
       emptyHistory: "Aucune explication pour l'instant",
+      emptyHistoryHint:
+        "Sélectionnez du texte n'importe où et choisissez Expliquer : les explications s'accumuleront ici.",
+      historyToday: "Aujourd'hui",
+      historyYesterday: "Hier",
+      historyEarlier: "Plus ancien",
       working: "Explication en cours…",
       stop: "Arrêter",
       failed: "Échec de l'explication",

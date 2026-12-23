@@ -508,6 +508,7 @@ describe("explain panel geometry", () => {
       entries: [],
       active: null,
       panelWidth: null,
+      panelPosition: null,
       panelCollapsed: false,
       panelPinned: false,
     });
@@ -521,6 +522,13 @@ describe("explain panel geometry", () => {
     expect(state.panelWidth).toBe(400);
     expect(state.panelCollapsed).toBe(true);
     expect(state.panelPinned).toBe(true);
+  });
+
+  it("remembers where the title bar dragged the panel to, rounded to whole pixels", () => {
+    useExplainStore.getState().setPanelPosition({ x: 320, y: 240 });
+    expect(useExplainStore.getState().panelPosition).toEqual({ x: 320, y: 240 });
+    useExplainStore.getState().setPanelPosition({ x: 320.4, y: 239.6 });
+    expect(useExplainStore.getState().panelPosition).toEqual({ x: 320, y: 240 });
   });
 });
 

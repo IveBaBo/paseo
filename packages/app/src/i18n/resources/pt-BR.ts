@@ -3902,6 +3902,11 @@ export const ptBR: TranslationResources = {
       clearHistoryConfirm: "Confirmar limpeza",
       removeEntry: "Excluir esta entrada",
       emptyHistory: "Nenhuma explicação ainda",
+      emptyHistoryHint:
+        "Selecione texto em qualquer página e escolha Explicar — as explicações ficam guardadas aqui.",
+      historyToday: "Hoje",
+      historyYesterday: "Ontem",
+      historyEarlier: "Anteriores",
       working: "Explicando…",
       stop: "Parar",
       failed: "A explicação falhou",

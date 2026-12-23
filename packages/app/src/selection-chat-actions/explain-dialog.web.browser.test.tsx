@@ -112,6 +112,7 @@ describe("ExplainDialog", () => {
       entries: [],
       active: null,
       panelWidth: null,
+      panelPosition: null,
       panelCollapsed: false,
       panelPinned: false,
       language: null,
@@ -125,20 +126,194 @@ describe("ExplainDialog", () => {
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
   });
 
-  it("docks to the viewport's right edge for its full height, there being nothing to drag", async () => {
+  it("starts docked to the right, vertically centered, and moves with a title-bar drag", async () => {
     mountDialog();
     setActive();
     const panel = await dialog();
 
-    const rect = panel.getBoundingClientRect();
-    expect(Math.round(rect.right)).toBe(window.innerWidth);
-    expect(Math.round(rect.top)).toBe(0);
-    expect(Math.round(rect.bottom)).toBe(window.innerHeight);
-    // The old free-window affordances are gone: no drag header cursor, no corner grip glyph.
-    expect(panel.querySelector('[data-explain-dialog-resize="true"]')).toBeTruthy();
+    // Docked right: the panel's right edge sits at the viewport's right inset, centered
+    // vertically — not stretched to the full height the docked variant used.
+    const initial = panel.getBoundingClientRect();
+    expect(window.innerWidth - initial.right).toBeLessThanOrEqual(20);
+    expect(window.innerWidth - initial.right).toBeGreaterThanOrEqual(12);
+    expect(initial.top).toBeGreaterThan(0);
+    expect(initial.bottom).toBeLessThan(window.innerHeight);
+
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+    const startX = initial.left + initial.width / 2;
+    const startY = initial.top + 10;
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 7,
+        clientX: startX,
+        clientY: startY,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 7,
+        clientX: startX - 200,
+        clientY: startY + 60,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 7, clientX: startX - 200, clientY: startY + 60 }),
+    );
+    await vi.waitFor(() => {
+      const moved = panel.getBoundingClientRect();
+      expect(Math.round(initial.left - moved.left)).toBeGreaterThanOrEqual(199);
+      expect(Math.round(moved.top - initial.top)).toBeGreaterThanOrEqual(59);
+    });
+    // The drag's landing spot is remembered: the next panel opens there.
+    const landed = panel.getBoundingClientRect();
+    expect(useExplainStore.getState().panelPosition).toEqual({
+      x: Math.round(landed.left),
+      y: Math.round(landed.top),
+    });
   });
 
-  it("narrows and widens from the left edge, clamps at the minimum, and remembers the width", async () => {
+  it("keeps a dragged panel reachable: the header never leaves the viewport", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+
+    // Hurl the panel up and to the right, far past the viewport edges.
+    const rect = panel.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 9,
+        clientX: startX,
+        clientY: rect.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 9, clientX: startX + 4000, clientY: -4000 }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 9, clientX: startX + 4000, clientY: -4000 }),
+    );
+    await vi.waitFor(() => {
+      const clamped = panel.getBoundingClientRect();
+      // Vertically the header row stays reachable on screen; horizontally a grabbable slice stays.
+      expect(clamped.top).toBeGreaterThanOrEqual(0);
+      expect(clamped.top + 44).toBeLessThanOrEqual(window.innerHeight);
+      expect(clamped.left).toBeLessThanOrEqual(window.innerWidth - 118);
+      expect(clamped.left).toBeGreaterThan(0);
+    });
+  });
+
+  it("does not drag from the header buttons, and a pinned panel still drags", async () => {
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+
+    // A pointer press on a header button is a click, not a drag.
+    const closeButton = await headerButton("Close");
+    const before = panel.getBoundingClientRect();
+    closeButton.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 11,
+        clientX: before.right - 10,
+        clientY: before.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 11,
+        clientX: before.right - 210,
+        clientY: before.top + 70,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 11,
+        clientX: before.right - 210,
+        clientY: before.top + 70,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panel.getBoundingClientRect().left).toBe(before.left);
+
+    // Pinned panels drag the same way; pinning only changes dismissal.
+    await page.elementLocator(await headerButton("Keep the explanation open")).click();
+    const pinned = panel.getBoundingClientRect();
+    const header = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-explain-dialog-header="true"]');
+      if (!element) throw new Error("no header");
+      return element;
+    });
+    header.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 13,
+        clientX: pinned.left + 40,
+        clientY: pinned.top + 10,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 13,
+        clientX: pinned.left - 160,
+        clientY: pinned.top + 30,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 13,
+        clientX: pinned.left - 160,
+        clientY: pinned.top + 30,
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(panel.getBoundingClientRect().left).toBeLessThan(pinned.left - 150);
+    });
+    // And the pinned panel is still up, unaffected by the drag.
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+  });
+
+  it("reopens at the remembered position, clamped into today's viewport", async () => {
+    useExplainStore.setState({ panelPosition: { x: 200, y: 150 } });
+    mountDialog();
+    setActive();
+    const panel = await dialog();
+    await vi.waitFor(() => {
+      expect(Math.round(panel.getBoundingClientRect().left)).toBe(200);
+      expect(Math.round(panel.getBoundingClientRect().top)).toBe(150);
+    });
+
+    // A remembered position from a larger screen is pulled back inside on the next open.
+    useExplainStore.setState({ panelPosition: { x: 5000, y: -500 } });
+    pressEscape();
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
+    });
+    setActive({ id: "explain-again" });
+    await vi.waitFor(() => {
+      const rect = panel.getBoundingClientRect();
+      expect(rect.top).toBeGreaterThanOrEqual(0);
+      // At least a grabbable slice of the panel stays on screen.
+      expect(rect.left).toBeLessThanOrEqual(window.innerWidth - 118);
+    });
+  });
+
+  it("narrows and widens from the right edge, clamps at the minimum, and remembers the width", async () => {
     mountDialog();
     setActive();
     const panel = await dialog();
@@ -148,12 +323,12 @@ describe("ExplainDialog", () => {
       return element;
     });
 
-    // Drag the left edge well to the right: the panel stops at its minimum width.
+    // Drag the right edge well to the left: the panel stops at its minimum width.
     const before = panel.getBoundingClientRect();
     grip.dispatchEvent(
       new PointerEvent("pointerdown", {
         pointerId: 31,
-        clientX: before.left + 4,
+        clientX: before.right - 4,
         clientY: before.top + 200,
         bubbles: true,
         button: 0,
@@ -162,22 +337,22 @@ describe("ExplainDialog", () => {
     window.dispatchEvent(
       new PointerEvent("pointermove", {
         pointerId: 31,
-        clientX: before.left + 400,
+        clientX: before.right - 400,
         clientY: before.top + 200,
       }),
     );
     window.dispatchEvent(
       new PointerEvent("pointerup", {
         pointerId: 31,
-        clientX: before.left + 400,
+        clientX: before.right - 400,
         clientY: before.top + 200,
       }),
     );
     await vi.waitFor(() => {
       expectRectSize(panel.getBoundingClientRect().width, 320);
     });
-    // The right edge is the dock: narrowing never moves it.
-    expect(Math.round(panel.getBoundingClientRect().right)).toBe(Math.round(before.right));
+    // The floating panel's left edge stays put: narrowing never moves it.
+    expect(Math.round(panel.getBoundingClientRect().left)).toBe(Math.round(before.left));
     expect(useExplainStore.getState().panelWidth).toBe(320);
 
     // Dragging back out widens the panel again, bounded by the usual maximum.
@@ -185,7 +360,7 @@ describe("ExplainDialog", () => {
     grip.dispatchEvent(
       new PointerEvent("pointerdown", {
         pointerId: 32,
-        clientX: narrowed.left + 4,
+        clientX: narrowed.right - 4,
         clientY: narrowed.top + 200,
         bubbles: true,
         button: 0,
@@ -194,14 +369,14 @@ describe("ExplainDialog", () => {
     window.dispatchEvent(
       new PointerEvent("pointermove", {
         pointerId: 32,
-        clientX: narrowed.left - 100,
+        clientX: narrowed.right + 100,
         clientY: narrowed.top + 200,
       }),
     );
     window.dispatchEvent(
       new PointerEvent("pointerup", {
         pointerId: 32,
-        clientX: narrowed.left - 100,
+        clientX: narrowed.right + 100,
         clientY: narrowed.top + 200,
       }),
     );
@@ -221,9 +396,11 @@ describe("ExplainDialog", () => {
     });
   });
 
-  it("folds into a right-edge strip that keeps the session, and unfolds again", async () => {
+  it("folds into a thin floating strip that keeps the session, and unfolds again", async () => {
     mountDialog();
     const streaming = setActive();
+    const panel = await dialog();
+    const before = panel.getBoundingClientRect();
 
     await page.elementLocator(await headerButton("Collapse the explanation panel")).click();
     const strip = await vi.waitFor(() => {
@@ -231,17 +408,20 @@ describe("ExplainDialog", () => {
       if (!element) throw new Error("no collapsed strip");
       return element;
     });
-    expect(Math.round(strip.getBoundingClientRect().right)).toBe(window.innerWidth);
+    // The strip floats where the panel was: same corner, a fraction of the width.
+    expectRectSize(strip.getBoundingClientRect().width, 32);
+    expect(Math.round(strip.getBoundingClientRect().left)).toBe(Math.round(before.left));
     // The session survived the fold untouched.
     expect(useExplainStore.getState().active?.id).toBe(streaming.id);
     expect(useExplainStore.getState().panelCollapsed).toBe(true);
 
     await page.elementLocator(await headerButton("Expand the explanation panel")).click();
-    const panel = await dialog();
+    const expanded = await dialog();
     await vi.waitFor(() => {
-      expect(panel.textContent).toContain("A growth pattern seen in shells.");
+      expect(expanded.textContent).toContain("A growth pattern seen in shells.");
     });
     expect(useExplainStore.getState().panelCollapsed).toBe(false);
+    expect(Math.round(expanded.getBoundingClientRect().left)).toBe(Math.round(before.left));
   });
 
   it("streams the explanation with a stop button that cancels and lands the partial", async () => {
@@ -367,12 +547,14 @@ describe("ExplainDialog", () => {
     );
   });
 
-  it("lists history entries, reopens one with its explanation, and deletes single rows", async () => {
+  it("groups history by day, leads each row with the selection, and truncates the summary", async () => {
     mountDialog();
+    const now = new Date();
+    const twoDaysAgo = new Date(now.getTime() - 2 * 86_400_000);
     setEntries([
       {
         id: "entry-1",
-        createdAt: "2026-12-17T10:00:00Z",
+        createdAt: now.toISOString(),
         source: "notes.md",
         selection: "the fibonacci spiral",
         language: "zh-en",
@@ -380,7 +562,7 @@ describe("ExplainDialog", () => {
       },
       {
         id: "entry-2",
-        createdAt: "2026-12-18T10:00:00Z",
+        createdAt: twoDaysAgo.toISOString(),
         source: "notes.md",
         selection: "a second question",
         language: "zh",
@@ -395,8 +577,23 @@ describe("ExplainDialog", () => {
       expect(panel.textContent).toContain("the fibonacci spiral");
     });
 
-    // Hovering a row exposes its delete button; deleting removes exactly that row.
+    // The rows are grouped by day, newest group first.
+    expect(panel.textContent).toContain("Today");
+    expect(panel.textContent).toContain("Earlier");
+    expect(panel.textContent!.indexOf("Today")).toBeLessThan(panel.textContent!.indexOf("Earlier"));
+
+    // Each row leads with the selection summary; the meta line follows it.
     const row = await waitForButtonText(panel, "the fibonacci spiral");
+    expect(row.textContent!.indexOf("the fibonacci spiral")).toBeLessThan(
+      row.textContent!.indexOf("notes.md"),
+    );
+    // The summary is clamped to two lines.
+    const clamped = [...row.querySelectorAll("div, span")]
+      .filter((element) => element.textContent?.trim() === "the fibonacci spiral")
+      .find((element) => getComputedStyle(element).webkitLineClamp === "2");
+    expect(clamped).toBeTruthy();
+
+    // Hovering a row exposes its delete button; deleting removes exactly that row.
     await page.elementLocator(row).hover();
     const remove = await vi.waitFor(() => {
       const button = document.querySelector<HTMLElement>('[aria-label="Delete this entry"]');
@@ -410,7 +607,7 @@ describe("ExplainDialog", () => {
       ]);
     });
 
-    // The remaining row still opens with its explanation.
+    // The remaining row still opens with its explanation, and Back returns to the list.
     const entryRow = await waitForButtonText(panel, "a second question");
     await page.elementLocator(entryRow).click();
     await vi.waitFor(() => {
@@ -451,6 +648,8 @@ describe("ExplainDialog", () => {
     await vi.waitFor(() => {
       expect(useExplainStore.getState().entries).toEqual([]);
       expect(panel.textContent).toContain("No explanations yet");
+      // The empty state explains where explanations come from.
+      expect(panel.textContent).toContain("Select text anywhere");
     });
 
     pressEscape();

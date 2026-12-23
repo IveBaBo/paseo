@@ -3917,6 +3917,11 @@ export const ru: TranslationResources = {
       clearHistoryConfirm: "Подтвердить очистку",
       removeEntry: "Удалить эту запись",
       emptyHistory: "Объяснений пока нет",
+      emptyHistoryHint:
+        "Выделите текст на любой странице и выберите «Объяснить» — записи будут собираться здесь.",
+      historyToday: "Сегодня",
+      historyYesterday: "Вчера",
+      historyEarlier: "Ранее",
       working: "Объясняю…",
       stop: "Остановить",
       failed: "Не удалось объяснить",

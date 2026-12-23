@@ -115,6 +115,11 @@ const ExplainPanelSizeSchema = z.object({
   height: z.number().positive(),
 });
 
+const ExplainPanelPositionSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+});
+
 const ExplainHistoryPersistedStateSchema = z.strictObject({
   entries: z.array(ExplainHistoryEntrySchema),
   // Legacy free-floating-dialog size; parsed so pre-docking persisted state keeps loading, unused.
@@ -125,6 +130,8 @@ const ExplainHistoryPersistedStateSchema = z.strictObject({
   panelWidth: z.number().positive().optional(),
   panelCollapsed: z.boolean().optional(),
   panelPinned: z.boolean().optional(),
+  // Optional so pre-floating persisted state (docked, no position) keeps parsing.
+  panelPosition: ExplainPanelPositionSchema.optional(),
 });
 
 export interface ExplainStartInput {
@@ -144,7 +151,13 @@ interface ExplainStoreState {
   /** The docked panel's width, remembered across dialog opens and app restarts. */
   panelWidth: number | null;
   setPanelWidth: (width: number) => void;
-  /** Whether the docked panel is folded into its right-edge strip. */
+  /**
+   * The floating panel's last title-bar position, remembered across dialog opens and app
+   * restarts; null until the panel is first dragged, and then clamped into the viewport on use.
+   */
+  panelPosition: { x: number; y: number } | null;
+  setPanelPosition: (position: { x: number; y: number }) => void;
+  /** Whether the floating panel is folded into its thin strip. */
   panelCollapsed: boolean;
   setPanelCollapsed: (collapsed: boolean) => void;
   /** Whether the panel stays open through outside clicks and Escape. */
@@ -355,6 +368,9 @@ export const useExplainStore = create<ExplainStoreState>()(
       active: null,
       panelWidth: null,
       setPanelWidth: (width) => set({ panelWidth: Math.round(width) }),
+      panelPosition: null,
+      setPanelPosition: (position) =>
+        set({ panelPosition: { x: Math.round(position.x), y: Math.round(position.y) } }),
       panelCollapsed: false,
       setPanelCollapsed: (collapsed) => set({ panelCollapsed: collapsed }),
       panelPinned: false,
@@ -420,6 +436,7 @@ export const useExplainStore = create<ExplainStoreState>()(
         // Undefined drops the key from the persisted JSON; null and absent read the same.
         language: state.language ?? undefined,
         panelWidth: state.panelWidth ?? undefined,
+        panelPosition: state.panelPosition ?? undefined,
         panelCollapsed: state.panelCollapsed,
         panelPinned: state.panelPinned,
       }),
