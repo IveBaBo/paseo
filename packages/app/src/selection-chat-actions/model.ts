@@ -81,3 +81,21 @@ export function buildExplainPrompt(
     source,
   })}\n\n${EXPLAIN_LANGUAGE_INSTRUCTIONS[language]}\n\n${quoteSelection(selection).trimEnd()}`;
 }
+
+/** The explain channel's own failure codes, as the i18n key each maps to. */
+export type ExplainErrorKey = "hostTooOld" | "hostDisconnected" | "noChatConfig";
+
+const EXPLAIN_ERROR_CODES: Record<string, ExplainErrorKey> = {
+  "explain.hostTooOld": "hostTooOld",
+  "explain.hostDisconnected": "hostDisconnected",
+  "explain.noChatConfig": "noChatConfig",
+};
+
+/**
+ * A known explain failure code as its i18n key under `selectionActions.dialog.errors`, or null for
+ * any other error text (network strings and the like are shown as the host worded them).
+ */
+export function mapExplainError(error: string | null): ExplainErrorKey | null {
+  if (!error) return null;
+  return EXPLAIN_ERROR_CODES[error] ?? null;
+}

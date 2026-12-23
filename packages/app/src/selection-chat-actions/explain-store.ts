@@ -37,12 +37,6 @@ export interface ExplainHistoryEntry {
   explanation: string;
 }
 
-/** The dialog size the user last resized the panel to; null until they resize once. */
-export interface ExplainPanelSize {
-  width: number;
-  height: number;
-}
-
 export type ActiveExplainStatus = "starting" | "streaming" | "done" | "error" | "canceled";
 
 /** One assistant message of a running explanation, kept separate so partial updates replace. */
@@ -123,10 +117,14 @@ const ExplainPanelSizeSchema = z.object({
 
 const ExplainHistoryPersistedStateSchema = z.strictObject({
   entries: z.array(ExplainHistoryEntrySchema),
-  // Optional so the entries persisted before resizing existed keep parsing.
+  // Legacy free-floating-dialog size; parsed so pre-docking persisted state keeps loading, unused.
   panelSize: ExplainPanelSizeSchema.optional(),
   // Optional so the entries persisted before the language was remembered keep parsing.
   language: z.enum(["zh", "en", "zh-en"]).optional(),
+  // Optional so pre-docking persisted state (widths, collapse, pin) keeps parsing.
+  panelWidth: z.number().positive().optional(),
+  panelCollapsed: z.boolean().optional(),
+  panelPinned: z.boolean().optional(),
 });
 
 export interface ExplainStartInput {
@@ -143,9 +141,15 @@ interface ExplainStoreState {
   /** Newest first. */
   entries: ExplainHistoryEntry[];
   active: ActiveExplain | null;
-  /** The panel size remembered across dialog opens and app restarts. */
-  panelSize: ExplainPanelSize | null;
-  setPanelSize: (size: ExplainPanelSize) => void;
+  /** The docked panel's width, remembered across dialog opens and app restarts. */
+  panelWidth: number | null;
+  setPanelWidth: (width: number) => void;
+  /** Whether the docked panel is folded into its right-edge strip. */
+  panelCollapsed: boolean;
+  setPanelCollapsed: (collapsed: boolean) => void;
+  /** Whether the panel stays open through outside clicks and Escape. */
+  panelPinned: boolean;
+  setPanelPinned: (pinned: boolean) => void;
   /**
    * The language the user last chose for an explanation, remembered across dialog opens and app
    * restarts; null until a language is first chosen, and then always resolved together with
@@ -158,6 +162,8 @@ interface ExplainStoreState {
   openStandaloneHistory: () => void;
   start: (input: ExplainStartInput) => void;
   close: () => void;
+  /** Stops a running explanation: the agent is discarded and any partial answer lands in history. */
+  stop: () => void;
   removeEntry: (id: string) => void;
   clearHistory: () => void;
 }
@@ -195,6 +201,32 @@ async function discardExplainAgent(serverId: string, agentId: string): Promise<v
   }
 }
 
+/**
+ * A running explanation's partial answer as a history entry, or null when nothing was said yet.
+ * Landing partials is the lifecycle rule: switching language, stopping, or closing the panel
+ * never silently discards an answer that had started arriving.
+ */
+function partialExplainEntry(active: ActiveExplain): ExplainHistoryEntry | null {
+  if (active.status !== "starting" && active.status !== "streaming") return null;
+  if (!activeExplanation(active).trim()) return null;
+  return {
+    id: active.id,
+    createdAt: new Date().toISOString(),
+    source: active.source,
+    selection: active.selection,
+    language: active.language,
+    explanation: activeExplanation(active),
+  };
+}
+
+/** Prepends `entry` unless null; one helper shared by every partial-landing path. */
+function landEntry(entry: ExplainHistoryEntry | null): void {
+  if (!entry) return;
+  useExplainStore.setState((state) => ({
+    entries: [entry, ...state.entries].slice(0, EXPLAIN_HISTORY_LIMIT),
+  }));
+}
+
 function settleExplain(
   activeId: string,
   terminal: Extract<AgentStreamEvent, { type: "turn_completed" | "turn_failed" | "turn_canceled" }>,
@@ -219,7 +251,12 @@ function settleExplain(
     if (terminal.type === "turn_failed") {
       return { active: { ...active, status: "error", error: terminal.error } };
     }
-    return { active: { ...active, status: "canceled" } };
+    // A canceled turn keeps whatever had arrived, the way a user-pressed Stop does.
+    const canceled = { ...active, status: "canceled" } as const;
+    const partial = partialExplainEntry(active);
+    return partial
+      ? { active: canceled, entries: [partial, ...state.entries].slice(0, EXPLAIN_HISTORY_LIMIT) }
+      : { active: canceled };
   });
   // The answer is settled; release the subscription and delete the daemon agent.
   disposeSession(activeId);
@@ -316,14 +353,22 @@ export const useExplainStore = create<ExplainStoreState>()(
     (set) => ({
       entries: [],
       active: null,
-      panelSize: null,
-      setPanelSize: (size) => set({ panelSize: size }),
+      panelWidth: null,
+      setPanelWidth: (width) => set({ panelWidth: Math.round(width) }),
+      panelCollapsed: false,
+      setPanelCollapsed: (collapsed) => set({ panelCollapsed: collapsed }),
+      panelPinned: false,
+      setPanelPinned: (pinned) => set({ panelPinned: pinned }),
       language: null,
       standaloneHistoryOpen: false,
       openStandaloneHistory: () => set({ standaloneHistoryOpen: true }),
       start: (input) => {
         const current = useExplainStore.getState().active;
-        if (current) disposeSession(current.id);
+        if (current) {
+          // Whatever the replaced explanation had said so far is not thrown away silently.
+          landEntry(partialExplainEntry(current));
+          disposeSession(current.id);
+        }
         // The language an explanation runs in: the one this start names, else the last one the
         // user chose, else the default. Every start remembers its language for the next one.
         const language =
@@ -345,8 +390,22 @@ export const useExplainStore = create<ExplainStoreState>()(
       },
       close: () => {
         const current = useExplainStore.getState().active;
-        if (current) disposeSession(current.id);
+        if (current) {
+          landEntry(partialExplainEntry(current));
+          disposeSession(current.id);
+        }
         set({ active: null, standaloneHistoryOpen: false });
+      },
+      stop: () => {
+        const current = useExplainStore.getState().active;
+        if (!current || (current.status !== "starting" && current.status !== "streaming")) return;
+        landEntry(partialExplainEntry(current));
+        disposeSession(current.id);
+        useExplainStore.setState((state) =>
+          state.active?.id === current.id
+            ? { active: { ...state.active, status: "canceled" } }
+            : state,
+        );
       },
       removeEntry: (id) =>
         set((state) => ({ entries: state.entries.filter((entry) => entry.id !== id) })),
@@ -359,8 +418,10 @@ export const useExplainStore = create<ExplainStoreState>()(
       partialize: (state) => ({
         entries: state.entries,
         // Undefined drops the key from the persisted JSON; null and absent read the same.
-        panelSize: state.panelSize ?? undefined,
         language: state.language ?? undefined,
+        panelWidth: state.panelWidth ?? undefined,
+        panelCollapsed: state.panelCollapsed,
+        panelPinned: state.panelPinned,
       }),
     },
   ),

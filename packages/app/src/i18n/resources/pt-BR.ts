@@ -3041,6 +3041,10 @@ export const ptBR: TranslationResources = {
         description:
           "Mostrar os blocos de pensamento e raciocínio do agente totalmente expandidos por padrão",
       },
+      selectionToolbar: {
+        label: "Barra de seleção",
+        description: "Mostrar a barra de Explicar e Citar ao selecionar texto",
+      },
       chatDisplay: {
         label: "Exibição do chat",
         description: "Quanto do trabalho do agente o chat mostra",
@@ -3884,6 +3888,7 @@ export const ptBR: TranslationResources = {
     quote: "Citar",
     explainPrompt: "Explique a seleção a seguir (de {{source}}):",
     chatSource: "o chat",
+    more: "Mais",
     languageZh: "chinês",
     languageEn: "inglês",
     languageZhEn: "chinês + inglês",
@@ -3894,10 +3899,20 @@ export const ptBR: TranslationResources = {
       close: "Fechar",
       back: "Voltar",
       clearHistory: "Limpar histórico",
+      clearHistoryConfirm: "Confirmar limpeza",
+      removeEntry: "Excluir esta entrada",
       emptyHistory: "Nenhuma explicação ainda",
       working: "Explicando…",
+      stop: "Parar",
       failed: "A explicação falhou",
       canceled: "Explicação cancelada",
+      collapsePanel: "Recolher o painel de explicação",
+      expandPanel: "Expandir o painel de explicação",
+      errors: {
+        hostTooOld: "O host conectado é antigo demais para explicações em segundo plano",
+        hostDisconnected: "Não conectado a um daemon",
+        noChatConfig: "Nenhum chat disponível para explicar",
+      },
     },
   },
 };

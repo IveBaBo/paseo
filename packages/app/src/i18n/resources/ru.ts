@@ -3048,6 +3048,10 @@ export const ru: TranslationResources = {
         description:
           "По умолчанию полностью разворачивать блоки размышлений и хода рассуждений агента",
       },
+      selectionToolbar: {
+        label: "Панель выделения",
+        description: "Показывать панель «Объяснить» и «Цитата» при выделении текста",
+      },
       chatDisplay: {
         label: "Отображение чата",
         description: "Какую часть работы агента показывает чат",
@@ -3899,6 +3903,7 @@ export const ru: TranslationResources = {
     quote: "Цитировать",
     explainPrompt: "Объясни следующее выделение (из {{source}}):",
     chatSource: "чат",
+    more: "Ещё",
     languageZh: "китайский",
     languageEn: "английский",
     languageZhEn: "китайский + английский",
@@ -3909,10 +3914,20 @@ export const ru: TranslationResources = {
       close: "Закрыть",
       back: "Назад",
       clearHistory: "Очистить историю",
+      clearHistoryConfirm: "Подтвердить очистку",
+      removeEntry: "Удалить эту запись",
       emptyHistory: "Объяснений пока нет",
       working: "Объясняю…",
+      stop: "Остановить",
       failed: "Не удалось объяснить",
       canceled: "Объяснение отменено",
+      collapsePanel: "Свернуть панель объяснений",
+      expandPanel: "Развернуть панель объяснений",
+      errors: {
+        hostTooOld: "Подключённый хост слишком стар для фоновых объяснений",
+        hostDisconnected: "Нет подключения к демону",
+        noChatConfig: "Нет чата, через который можно объяснить",
+      },
     },
   },
 };

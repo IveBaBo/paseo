@@ -37,6 +37,10 @@ export function ChatSection() {
     (chatOutlineEnabled: boolean) => void updateSettings({ chatOutlineEnabled }),
     [updateSettings],
   );
+  const changeSelectionToolbar = useCallback(
+    (selectionToolbarEnabled: boolean) => void updateSettings({ selectionToolbarEnabled }),
+    [updateSettings],
+  );
 
   return (
     <View>
@@ -61,6 +65,14 @@ export function ChatSection() {
               hint={t("settings.appearance.chatOutline.description")}
               value={settings.chatOutlineEnabled}
               onValueChange={changeChatOutline}
+            />
+          )}
+          {isNative ? null : (
+            <SettingsSwitch
+              label={t("settings.general.selectionToolbar.label")}
+              hint={t("settings.general.selectionToolbar.description")}
+              value={settings.selectionToolbarEnabled}
+              onValueChange={changeSelectionToolbar}
             />
           )}
         </SettingsCard>

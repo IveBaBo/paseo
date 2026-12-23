@@ -1,21 +1,18 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import { withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { History, MoreHorizontal, Sparkles, TextQuote } from "lucide-react-native";
+import {
+  MenuItem,
+  MenuRoot,
+  MenuSubTrigger,
+  MenuSurface,
+  useMenuContext,
+} from "@/components/ui/menu";
+import { useAppSettings } from "@/hooks/use-settings";
 import type { Theme } from "@/styles/theme";
-import { readSelectionInContainer } from "./model";
+import { readSelectionInContainer, type SelectionCapture } from "./model";
 import { useExplainStore } from "./explain-store";
 import type { SelectionChatActions } from "./use-selection-chat-actions";
 
@@ -28,22 +25,19 @@ interface SelectionChatActionsSurfaceProps {
   sourceLabel: string;
 }
 
-const DISPLAY_CONTENTS: CSSProperties = { display: "contents" };
-/** Estimated, not measured: it only decides whether the menu fits above the selection. */
-const MENU_HEIGHT = 44;
-/** Half the menu's estimated width, to keep the centered menu inside the viewport. */
-const MENU_HALF_WIDTH = 130;
-const MENU_GAP = 6;
-const VIEWPORT_MARGIN = 8;
-const MENU_BORDER_WIDTH_PX = 1;
-const MENU_Z_INDEX = 1000;
+/**
+ * How long the selection has to rest after the mouse lifts before the toolbar appears: a quick
+ * select-and-copy (Cmd+C) or a drag passing through never sees it.
+ */
+const MENU_OPEN_DELAY_MS = 200;
 
 /**
- * Offers the chat actions on a text selection: a small menu of Explain, Quote and History buttons
- * floats beside a non-empty selection made with the mouse inside this surface. It never takes focus
- * and never edits the surface it floats over — the buttons swallow their own mousedown, so the
- * selection and an editor's state survive until the action has read them. Esc, a click elsewhere,
- * a scroll, or the selection collapsing (typing, clearing) dismisses it.
+ * Offers the chat actions on a text selection: a small menu of Explain, Quote and an overflow row
+ * floats beside a non-empty selection made with the mouse inside this surface. It is an ordinary
+ * anchored popover from the menu system — measured width, flip, keyboard focus, Escape and
+ * outside-click dismissal all come from there — opened ~200ms after the mouseup so a selection
+ * made only to copy is never interrupted. Scrolling no longer dismisses it: the menu re-anchors
+ * to the selection and closes only once the selection itself is gone or has left the viewport.
  */
 export function SelectionChatActionsSurface({
   children,
@@ -51,182 +45,225 @@ export function SelectionChatActionsSurface({
   actions,
   sourceLabel,
 }: SelectionChatActionsSurfaceProps) {
+  const { settings } = useAppSettings();
+  return (
+    <MenuRoot compactMode="popover">
+      <SelectionActionsMenuSurface
+        style={style}
+        actions={actions}
+        sourceLabel={sourceLabel}
+        enabled={settings.selectionToolbarEnabled}
+      >
+        {children}
+      </SelectionActionsMenuSurface>
+    </MenuRoot>
+  );
+}
+
+function SelectionActionsMenuSurface({
+  children,
+  style,
+  actions,
+  sourceLabel,
+  enabled,
+}: SelectionChatActionsSurfaceProps & { enabled: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [menu, setMenu] = useState<{
-    x: number;
-    y: number;
-    text: string;
-  } | null>(null);
+  /** The selection's range, kept so the menu can re-anchor while its content scrolls under it. */
+  const rangeRef = useRef<Range | null>(null);
+  const captureRef = useRef<SelectionCapture | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const menu = useMenuContext("SelectionActionsMenuSurface");
+  const { setOpen, setAnchorRect } = menu;
   const { t } = useTranslation();
-  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const cancelTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  // Pressing a menu row collapses the DOM selection as a side effect of the click; that collapse
+  // is the menu being used, not the selection being given up, so it must not stand the menu down.
+  const pressInMenuRef = useRef(false);
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      pressInMenuRef.current =
+        event.target instanceof Element &&
+        event.target.closest('[data-menu-surface="true"]') !== null;
+    };
+    const onPointerUp = () => {
+      // The browser collapses the selection as the click's own default action, after pointerup;
+      // the guard must outlive the press by one task to cover that collapse.
+      setTimeout(() => {
+        pressInMenuRef.current = false;
+      }, 0);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+    };
+  }, []);
+
+  useEffect(() => cancelTimer, [cancelTimer]);
+
+  const openMenuForSelection = useCallback(() => {
+    const capture = readSelectionInContainer(containerRef.current);
+    if (!capture) return;
+    captureRef.current = capture;
+    rangeRef.current = window.getSelection()?.getRangeAt(0).cloneRange() ?? null;
+    setAnchorRect({
+      x: capture.rect.left,
+      y: capture.rect.top,
+      width: capture.rect.width,
+      height: capture.rect.height,
+    });
+    setOpen(true);
+  }, [setAnchorRect, setOpen]);
 
   const handleMouseUp = useCallback(() => {
-    if (!actions) return;
-    const capture = readSelectionInContainer(containerRef.current);
-    if (!capture) {
-      setMenu(null);
-      return;
-    }
-    const x = Math.min(
-      Math.max(capture.rect.left + capture.rect.width / 2, MENU_HALF_WIDTH),
-      window.innerWidth - MENU_HALF_WIDTH,
-    );
-    const y =
-      capture.rect.top >= MENU_HEIGHT + VIEWPORT_MARGIN
-        ? capture.rect.top - MENU_HEIGHT - MENU_GAP
-        : capture.rect.bottom + MENU_GAP;
-    setMenu({ x, y, text: capture.text });
-  }, [actions]);
+    cancelTimer();
+    if (!enabled || !actions) return;
+    // The delay is the anti-nuisance gate: the selection is re-read when it fires, so a selection
+    // that was released in the meantime never opens anything.
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      openMenuForSelection();
+    }, MENU_OPEN_DELAY_MS);
+  }, [actions, cancelTimer, enabled, openMenuForSelection]);
 
+  // A collapsed selection (typing, clearing) stands the pending opening and the open menu down —
+  // unless the collapse is the side effect of pressing one of the menu's own rows.
   useEffect(() => {
-    if (!menu) return;
-    const onDocumentMouseDown = (event: MouseEvent) => {
-      // The portal lives outside the container, so containment is checked against the menu itself.
-      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
-      closeMenu();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeMenu();
-    };
     const onSelectionChange = () => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) closeMenu();
+      if (!selection || selection.isCollapsed) {
+        if (pressInMenuRef.current) return;
+        cancelTimer();
+        setOpen(false);
+      }
     };
-    // The menu is positioned in the viewport; any scroll moves the selection under it.
-    const onScroll = () => closeMenu();
-    document.addEventListener("mousedown", onDocumentMouseDown, true);
-    document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [cancelTimer, setOpen]);
+
+  // Scrolling re-anchors the open menu to where its selection now sits; it closes only when the
+  // selection has left the viewport entirely or has been released.
+  useEffect(() => {
+    if (!menu.open) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const rect = rangeRef.current?.getBoundingClientRect();
+        if (
+          !rect ||
+          (rect.width === 0 && rect.height === 0) ||
+          rect.bottom < 0 ||
+          rect.top > window.innerHeight ||
+          rect.right < 0 ||
+          rect.left > window.innerWidth
+        ) {
+          setOpen(false);
+          return;
+        }
+        setAnchorRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+      });
+    };
     window.addEventListener("scroll", onScroll, true);
     return () => {
-      document.removeEventListener("mousedown", onDocumentMouseDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("selectionchange", onSelectionChange);
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [closeMenu, menu]);
+  }, [menu.open, setAnchorRect, setOpen]);
 
   const runAction = useCallback(
     (action: "explain" | "quote") => {
-      if (!actions || !menu) return;
-      const { text } = menu;
-      closeMenu();
+      const capture = captureRef.current;
+      if (!actions || !capture) return;
       window.getSelection()?.removeAllRanges();
-      if (action === "explain") void actions.explain(text, sourceLabel);
-      else actions.quote(text);
+      if (action === "explain") void actions.explain(capture.text, sourceLabel);
+      else actions.quote(capture.text);
     },
-    [actions, closeMenu, menu, sourceLabel],
+    [actions, sourceLabel],
   );
 
   const handleExplain = useCallback(() => runAction("explain"), [runAction]);
   const handleQuote = useCallback(() => runAction("quote"), [runAction]);
-  // History needs neither the selection nor a chat target, but it lives in the menu so the three
-  // selection actions stay in one place; the panel opens on the history list.
+  // History needs neither the selection nor a chat target; it lives behind the overflow row
+  // because the panel's header already carries a history entry point.
   const handleOpenHistory = useCallback(() => {
-    closeMenu();
     useExplainStore.getState().openStandaloneHistory();
-  }, [closeMenu]);
+  }, []);
+
+  const labels = useMemo(
+    () => ({
+      explain: t("selectionActions.explain"),
+      quote: t("selectionActions.quote"),
+      more: t("selectionActions.more"),
+      history: t("selectionActions.dialog.history"),
+    }),
+    [t],
+  );
+  const pages = useMemo(
+    () => [
+      {
+        id: "history",
+        title: labels.history,
+        content: (
+          <MenuItem
+            leading={HISTORY_ROW_ICON}
+            onSelect={handleOpenHistory}
+            testID="selection-actions-history"
+          >
+            {labels.history}
+          </MenuItem>
+        ),
+      },
+    ],
+    [handleOpenHistory, labels.history],
+  );
 
   return (
     <div ref={containerRef} style={DISPLAY_CONTENTS} onMouseUp={handleMouseUp}>
       <View style={style}>{children}</View>
-      {menu
-        ? createPortal(
-            <SelectionMenuWithTheme
-              ref={menuRef}
-              top={menu.y}
-              left={menu.x}
-              explainLabel={t("selectionActions.explain")}
-              quoteLabel={t("selectionActions.quote")}
-              historyLabel={t("selectionActions.dialog.history")}
-              onExplain={handleExplain}
-              onQuote={handleQuote}
-              onOpenHistory={handleOpenHistory}
-            />,
-            document.body,
-          )
-        : null}
+      <MenuSurface
+        side="top"
+        align="center"
+        minWidth={200}
+        testID="selection-actions-menu"
+        pages={pages}
+      >
+        <MenuItem
+          testID="selection-actions-explain"
+          leading={EXPLAIN_ROW_ICON}
+          onSelect={handleExplain}
+        >
+          {labels.explain}
+        </MenuItem>
+        <MenuItem testID="selection-actions-quote" leading={QUOTE_ROW_ICON} onSelect={handleQuote}>
+          {labels.quote}
+        </MenuItem>
+        <MenuSubTrigger id="history" testID="selection-actions-more" leading={MORE_ROW_ICON}>
+          {labels.more}
+        </MenuSubTrigger>
+      </MenuSurface>
     </div>
   );
 }
 
-interface SelectionMenuProps {
-  ref: RefObject<HTMLDivElement | null>;
-  top: number;
-  left: number;
-  explainLabel: string;
-  quoteLabel: string;
-  historyLabel: string;
-  onExplain(): void;
-  onQuote(): void;
-  onOpenHistory(): void;
-  theme: Theme;
-}
+const DISPLAY_CONTENTS = { display: "contents" } as const;
 
-/** The shadow token as the CSS property the plain DOM node needs. */
-function webBoxShadow(shadow: Theme["shadow"]["md"]): string {
-  return `${shadow.shadowOffset.width}px ${shadow.shadowOffset.height}px ${shadow.shadowRadius}px ${shadow.shadowColor}`;
-}
+const ThemedSparkles = withUnistyles(Sparkles);
+const ThemedTextQuote = withUnistyles(TextQuote);
+const ThemedMoreHorizontal = withUnistyles(MoreHorizontal);
+const ThemedHistory = withUnistyles(History);
+const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
-/** Swallow the mousedown so the click keeps the selection and an editor's focus. */
-const keepSelection = (event: ReactMouseEvent) => event.preventDefault();
-
-/**
- * A plain DOM node rather than a React Native View: `position: fixed` is not part of the React
- * Native style vocabulary, and the menu lives in a portal at the document root anyway.
- */
-function SelectionMenu({
-  ref,
-  top,
-  left,
-  explainLabel,
-  quoteLabel,
-  historyLabel,
-  onExplain,
-  onQuote,
-  onOpenHistory,
-  theme,
-}: SelectionMenuProps) {
-  const frame = useMemo<CSSProperties>(
-    () => ({
-      position: "fixed",
-      top,
-      left,
-      transform: `translateX(-${MENU_HALF_WIDTH}px)`,
-      display: "flex",
-      flexDirection: "row",
-      gap: theme.spacing[1],
-      padding: theme.spacing[1],
-      backgroundColor: theme.colors.surface1,
-      border: `${MENU_BORDER_WIDTH_PX}px solid ${theme.colors.borderAccent}`,
-      borderRadius: theme.borderRadius.lg,
-      boxShadow: webBoxShadow(theme.shadow.md),
-      zIndex: MENU_Z_INDEX,
-    }),
-    [left, theme, top],
-  );
-  return (
-    <div ref={ref} style={frame} role="menu">
-      <div onMouseDown={keepSelection}>
-        <Button variant="secondary" size="sm" onPress={onExplain}>
-          {explainLabel}
-        </Button>
-      </div>
-      <div onMouseDown={keepSelection}>
-        <Button variant="secondary" size="sm" onPress={onQuote}>
-          {quoteLabel}
-        </Button>
-      </div>
-      <div onMouseDown={keepSelection}>
-        <Button variant="secondary" size="sm" onPress={onOpenHistory}>
-          {historyLabel}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-const SelectionMenuWithTheme = withUnistyles(SelectionMenu, (theme: Theme) => ({
-  theme,
-}));
+/** Row icons as stable elements: memoized components take them as props without re-rendering. */
+const EXPLAIN_ROW_ICON = <ThemedSparkles size={16} uniProps={mutedIconMapping} />;
+const QUOTE_ROW_ICON = <ThemedTextQuote size={16} uniProps={mutedIconMapping} />;
+const MORE_ROW_ICON = <ThemedMoreHorizontal size={16} uniProps={mutedIconMapping} />;
+const HISTORY_ROW_ICON = <ThemedHistory size={16} uniProps={mutedIconMapping} />;

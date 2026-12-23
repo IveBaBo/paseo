@@ -278,7 +278,7 @@ describe("explain channel", () => {
     expect(sessionAfter.agents.has(EXPLAIN_AGENT_ID)).toBe(false);
   });
 
-  it("records no history and discards the agent when the dialog closes mid-stream", async () => {
+  it("lands the partial answer in history when the dialog closes mid-stream", async () => {
     useExplainStore.getState().start({
       serverId: SERVER_ID,
       sourceAgentId: CHAT_AGENT_ID,
@@ -303,7 +303,121 @@ describe("explain channel", () => {
     await vi.waitFor(() => {
       expect(deleteAgent).toHaveBeenCalledWith(EXPLAIN_AGENT_ID);
     });
+    // What had arrived is not thrown away: it is the newest history entry.
+    const entries = useExplainStore.getState().entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0].selection).toBe("closure semantics");
+    expect(entries[0].explanation).toBe("partial");
+  });
+
+  it("records no history when the dialog closes before anything arrived", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "silence",
+      source: "chat",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+
+    useExplainStore.getState().close();
+
+    expect(useExplainStore.getState().active).toBeNull();
     expect(useExplainStore.getState().entries).toHaveLength(0);
+  });
+
+  it("stops on demand: the agent is discarded, the partial lands, the status reads canceled", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "stop semantics",
+      source: "chat",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    stream(agentStream({ type: "turn_started", provider: "codex" }));
+    stream(
+      agentStream({
+        type: "timeline",
+        item: { type: "assistant_message", text: "half an answer" },
+        provider: "codex",
+      }),
+    );
+
+    useExplainStore.getState().stop();
+
+    const active = useExplainStore.getState().active;
+    expect(active?.status).toBe("canceled");
+    expect(activeExplanation(active!)).toBe("half an answer");
+    expect(useExplainStore.getState().entries[0]?.explanation).toBe("half an answer");
+    await vi.waitFor(() => {
+      expect(deleteAgent).toHaveBeenCalledWith(EXPLAIN_AGENT_ID);
+    });
+
+    // Closing the stopped explanation does not land the partial a second time.
+    useExplainStore.getState().close();
+    expect(useExplainStore.getState().entries).toHaveLength(1);
+  });
+
+  it("lands a streaming answer in history when a new explanation replaces it", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "first selection",
+      source: "chat",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    stream(agentStream({ type: "turn_started", provider: "codex" }));
+    stream(
+      agentStream({
+        type: "timeline",
+        item: { type: "assistant_message", text: "the old language's answer so far" },
+        provider: "codex",
+      }),
+    );
+
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "first selection",
+      source: "chat",
+      language: "en",
+    });
+
+    const entries = useExplainStore.getState().entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0].explanation).toBe("the old language's answer so far");
+    expect(useExplainStore.getState().active?.id).not.toBe(entries[0].id);
+  });
+
+  it("lands whatever arrived when the daemon cancels the turn", async () => {
+    useExplainStore.getState().start({
+      serverId: SERVER_ID,
+      sourceAgentId: CHAT_AGENT_ID,
+      selection: "external cancel",
+      source: "chat",
+    });
+    await vi.waitFor(() => {
+      expect(sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    stream(agentStream({ type: "turn_started", provider: "codex" }));
+    stream(
+      agentStream({
+        type: "timeline",
+        item: { type: "assistant_message", text: "up to here" },
+        provider: "codex",
+      }),
+    );
+    stream(agentStream({ type: "turn_canceled", provider: "codex" }));
+
+    await vi.waitFor(() => {
+      expect(useExplainStore.getState().active?.status).toBe("canceled");
+    });
+    expect(useExplainStore.getState().entries[0]?.explanation).toBe("up to here");
   });
 
   it("keeps a failed explanation out of the history", async () => {
@@ -388,14 +502,25 @@ describe("explain channel", () => {
   });
 });
 
-describe("explain panel size", () => {
+describe("explain panel geometry", () => {
   beforeEach(() => {
-    useExplainStore.setState({ entries: [], active: null, panelSize: null });
+    useExplainStore.setState({
+      entries: [],
+      active: null,
+      panelWidth: null,
+      panelCollapsed: false,
+      panelPinned: false,
+    });
   });
 
-  it("remembers the size the panel was resized to", () => {
-    useExplainStore.getState().setPanelSize({ width: 400, height: 480 });
-    expect(useExplainStore.getState().panelSize).toEqual({ width: 400, height: 480 });
+  it("remembers the width the panel was dragged to, and the collapsed and pinned state", () => {
+    useExplainStore.getState().setPanelWidth(400);
+    useExplainStore.getState().setPanelCollapsed(true);
+    useExplainStore.getState().setPanelPinned(true);
+    const state = useExplainStore.getState();
+    expect(state.panelWidth).toBe(400);
+    expect(state.panelCollapsed).toBe(true);
+    expect(state.panelPinned).toBe(true);
   });
 });
 
