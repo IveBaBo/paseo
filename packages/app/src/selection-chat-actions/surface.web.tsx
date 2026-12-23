@@ -96,12 +96,16 @@ function SelectionActionsMenuSurface({
 
   // Pressing a menu row collapses the DOM selection as a side effect of the click; that collapse
   // is the menu being used, not the selection being given up, so it must not stand the menu down.
+  // The same listener snapshots the selection as each press begins, so a mouseup can tell a
+  // selection the press just made from an old one the press merely failed to clear.
   const pressInMenuRef = useRef(false);
+  const selectionAtPressRef = useRef<SelectionSnapshot>(null);
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       pressInMenuRef.current =
         event.target instanceof Element &&
         event.target.closest('[data-menu-surface="true"]') !== null;
+      selectionAtPressRef.current = readSelectionSnapshot();
     };
     const onPointerUp = () => {
       // The browser collapses the selection as the click's own default action, after pointerup;
@@ -202,6 +206,10 @@ function SelectionActionsMenuSurface({
   const handleMouseUp = useCallback(() => {
     cancelTimer();
     if (!enabled || !actions) return;
+    // Only a press that ends with a selection it did not begin with is a selection being made.
+    // A click on unselectable chrome leaves an old selection exactly as it was; that mouseup
+    // re-arming the timer is the toolbar coming back after the user just clicked it away.
+    if (sameSelection(selectionAtPressRef.current, readSelectionSnapshot())) return;
     // The delay is the anti-nuisance gate: the selection is re-read when it fires, so a selection
     // that was released in the meantime never opens anything.
     timerRef.current = setTimeout(() => {
@@ -209,6 +217,27 @@ function SelectionActionsMenuSurface({
       openMenuForSelection();
     }, MENU_OPEN_DELAY_MS);
   }, [actions, cancelTimer, enabled, openMenuForSelection]);
+
+  // A press outside the menu is the user moving on, and it stands the toolbar down the moment it
+  // lands, like any native popover. Waiting for the selection to go is not enough on its own: a
+  // click on unselectable chrome never collapses the selection, so no selectionchange ever
+  // arrives to close on, and while a selection lives the backdrop's own press responder can
+  // swallow the click instead of dismissing.
+  useEffect(() => {
+    if (!menu.open) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-menu-surface="true"]') !== null
+      ) {
+        return;
+      }
+      cancelTimer();
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () => window.removeEventListener("pointerdown", onOutsidePointerDown, true);
+  }, [menu.open, cancelTimer, setOpen]);
 
   // A collapsed selection (typing, clearing) stands the pending opening and the open menu down —
   // unless the collapse is the side effect of pressing one of the menu's own rows.
@@ -326,6 +355,39 @@ function SelectionActionsMenuSurface({
 }
 
 const DISPLAY_CONTENTS = { display: "contents" } as const;
+
+/**
+ * The DOM selection as one press found it — identified by its endpoints, not its text, so
+ * re-selecting the same words elsewhere still counts as a change. Null when there was no
+ * selection or only a caret.
+ */
+type SelectionSnapshot = {
+  anchorNode: Node | null;
+  anchorOffset: number;
+  focusNode: Node | null;
+  focusOffset: number;
+} | null;
+
+function readSelectionSnapshot(): SelectionSnapshot {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  return {
+    anchorNode: selection.anchorNode,
+    anchorOffset: selection.anchorOffset,
+    focusNode: selection.focusNode,
+    focusOffset: selection.focusOffset,
+  };
+}
+
+function sameSelection(a: SelectionSnapshot, b: SelectionSnapshot): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.anchorNode === b.anchorNode &&
+    a.anchorOffset === b.anchorOffset &&
+    a.focusNode === b.focusNode &&
+    a.focusOffset === b.focusOffset
+  );
+}
 
 /** Whether an anchor rect (a DOMRect or a foreign relay) still holds a selection worth anchoring to. */
 function rectHolds(

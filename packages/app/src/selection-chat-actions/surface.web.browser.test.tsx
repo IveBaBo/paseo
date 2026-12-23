@@ -20,6 +20,9 @@ beforeEach(() => vi.stubGlobal("React", React));
 /** What every mount site passes so the surface fills its flex-column pane. */
 const FILL_STYLE = { flex: 1, minHeight: 0 } as const;
 
+/** Blank chrome beside the message: unselectable, like the app's own. */
+const BLANK_STYLE = { height: 48, userSelect: "none" } as const;
+
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -51,6 +54,8 @@ function mountSurface(
       <I18nextProvider i18n={i18n}>
         <SelectionChatActionsSurface actions={actions} sourceLabel="notes.md">
           <p data-testid="selectable">hello selection</p>
+          {/* Blank chrome around the message: unselectable, like the app's own. */}
+          <div data-testid="blank" style={BLANK_STYLE} />
         </SelectionChatActionsSurface>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -214,6 +219,49 @@ describe("SelectionChatActionsSurface", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
     // The selection never left the viewport, so the menu re-anchored and stayed.
     expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(1);
+  });
+
+  it("stands the toolbar down on a blank click, and for good", async () => {
+    mountSurface(stubActions());
+    await selectAndWaitForMenu();
+
+    // A real click on unselectable chrome. While the menu is open its backdrop is what the
+    // pointer meets; the click neither collapses the selection nor reaches a menu row, and the
+    // toolbar must still be gone the moment the press lands — and stay gone past the delay that
+    // would otherwise bring it straight back.
+    const blank = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>("[data-testid='blank']");
+      if (!element) throw new Error("blank not mounted");
+      return element;
+    });
+    await page.elementLocator(blank).click();
+    expect(window.getSelection()?.toString()).toBe("hello selection");
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+  });
+
+  it("does not bring a dismissed toolbar back for a click that left the selection untouched", async () => {
+    mountSurface(stubActions());
+    await selectAndWaitForMenu();
+    // Escape stands the toolbar down but keeps the selection; a later click on unselectable
+    // chrome is not a selection being made and must not re-open the toolbar.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+    });
+    expect(window.getSelection()?.toString()).toBe("hello selection");
+
+    const blank = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLElement>("[data-testid='blank']");
+      if (!element) throw new Error("blank not mounted");
+      return element;
+    });
+    await page.elementLocator(blank).click();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
   });
 
   it("offers the actions on a selection relayed from a preview frame and quotes its text", async () => {
