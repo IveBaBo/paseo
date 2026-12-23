@@ -13,6 +13,11 @@ import {
 import { useAppSettings } from "@/hooks/use-settings";
 import type { Theme } from "@/styles/theme";
 import { readSelectionInContainer, type SelectionCapture } from "./model";
+import {
+  FOREIGN_SELECTION_EVENT,
+  type ForeignSelectionDetail,
+  type ForeignSelectionRect,
+} from "./foreign-selection";
 import { useExplainStore } from "./explain-store";
 import type { SelectionChatActions } from "./use-selection-chat-actions";
 
@@ -38,6 +43,10 @@ const MENU_OPEN_DELAY_MS = 200;
  * outside-click dismissal all come from there — opened ~200ms after the mouseup so a selection
  * made only to copy is never interrupted. Scrolling no longer dismisses it: the menu re-anchors
  * to the selection and closes only once the selection itself is gone or has left the viewport.
+ *
+ * A selection made inside a sandboxed preview frame reaches this surface as a
+ * {@link FOREIGN_SELECTION_EVENT} bubbling from the frame (see foreign-selection.ts) and is offered
+ * the same toolbar with the same delay, settings gate and re-anchoring.
  */
 export function SelectionChatActionsSurface({
   children,
@@ -70,6 +79,8 @@ function SelectionActionsMenuSurface({
   const containerRef = useRef<HTMLDivElement | null>(null);
   /** The selection's range, kept so the menu can re-anchor while its content scrolls under it. */
   const rangeRef = useRef<Range | null>(null);
+  /** The foreign selection's live anchor, when the open menu belongs to one (see foreign-selection.ts). */
+  const foreignAnchorRef = useRef<(() => ForeignSelectionRect | null) | null>(null);
   const captureRef = useRef<SelectionCapture | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menu = useMenuContext("SelectionActionsMenuSurface");
@@ -114,6 +125,7 @@ function SelectionActionsMenuSurface({
     if (!capture) return;
     captureRef.current = capture;
     rangeRef.current = window.getSelection()?.getRangeAt(0).cloneRange() ?? null;
+    foreignAnchorRef.current = null;
     setAnchorRect({
       x: capture.rect.left,
       y: capture.rect.top,
@@ -122,6 +134,70 @@ function SelectionActionsMenuSurface({
     });
     setOpen(true);
   }, [setAnchorRect, setOpen]);
+
+  const openMenuForForeignSelection = useCallback(
+    (detail: ForeignSelectionDetail) => {
+      const rect = detail.anchor?.() ?? null;
+      // The selection was released, or scrolled out of the viewport entirely: stand down.
+      if (!rectHolds(rect)) {
+        setOpen(false);
+        return;
+      }
+      captureRef.current = {
+        text: detail.capture!.text,
+        rect: {
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+          bottom: rect.top + rect.height,
+        },
+      };
+      rangeRef.current = null;
+      foreignAnchorRef.current = detail.anchor ?? null;
+      setAnchorRect({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+      setOpen(true);
+    },
+    [setAnchorRect, setOpen],
+  );
+
+  // A selection relayed from a sandboxed frame: cleared stands everything down, a fresh capture is
+  // gated by the same anti-nuisance delay as a mouse selection, and a capture arriving while the
+  // menu is already open re-anchors it — that is the frame reporting its own scroll.
+  const handleForeignSelection = useCallback(
+    (detail: ForeignSelectionDetail) => {
+      if (!detail.capture || !detail.anchor) {
+        captureRef.current = null;
+        foreignAnchorRef.current = null;
+        if (pressInMenuRef.current) return;
+        cancelTimer();
+        setOpen(false);
+        return;
+      }
+      if (menu.open) {
+        openMenuForForeignSelection(detail);
+        return;
+      }
+      cancelTimer();
+      if (!enabled || !actions) return;
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        openMenuForForeignSelection(detail);
+      }, MENU_OPEN_DELAY_MS);
+    },
+    [actions, cancelTimer, enabled, menu.open, openMenuForForeignSelection, setOpen],
+  );
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const onForeignSelection = (event: Event) => {
+      const { detail } = event as CustomEvent<ForeignSelectionDetail>;
+      if (detail) handleForeignSelection(detail);
+    };
+    element.addEventListener(FOREIGN_SELECTION_EVENT, onForeignSelection);
+    return () => element.removeEventListener(FOREIGN_SELECTION_EVENT, onForeignSelection);
+  }, [handleForeignSelection]);
 
   const handleMouseUp = useCallback(() => {
     cancelTimer();
@@ -150,22 +226,17 @@ function SelectionActionsMenuSurface({
   }, [cancelTimer, setOpen]);
 
   // Scrolling re-anchors the open menu to where its selection now sits; it closes only when the
-  // selection has left the viewport entirely or has been released.
+  // selection has left the viewport entirely or has been released. A foreign selection has no Range
+  // to read, so its anchor closure stands in for one.
   useEffect(() => {
     if (!menu.open) return;
     let frame = 0;
     const onScroll = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const rect = rangeRef.current?.getBoundingClientRect();
-        if (
-          !rect ||
-          (rect.width === 0 && rect.height === 0) ||
-          rect.bottom < 0 ||
-          rect.top > window.innerHeight ||
-          rect.right < 0 ||
-          rect.left > window.innerWidth
-        ) {
+        const rect =
+          rangeRef.current?.getBoundingClientRect() ?? foreignAnchorRef.current?.() ?? null;
+        if (!rectHolds(rect)) {
           setOpen(false);
           return;
         }
@@ -255,6 +326,20 @@ function SelectionActionsMenuSurface({
 }
 
 const DISPLAY_CONTENTS = { display: "contents" } as const;
+
+/** Whether an anchor rect (a DOMRect or a foreign relay) still holds a selection worth anchoring to. */
+function rectHolds(
+  rect: { top: number; left: number; width: number; height: number } | null,
+): rect is { top: number; left: number; width: number; height: number } {
+  return (
+    rect !== null &&
+    !(rect.width === 0 && rect.height === 0) &&
+    rect.top + rect.height >= 0 &&
+    rect.top <= window.innerHeight &&
+    rect.left + rect.width >= 0 &&
+    rect.left <= window.innerWidth
+  );
+}
 
 const ThemedSparkles = withUnistyles(Sparkles);
 const ThemedTextQuote = withUnistyles(TextQuote);

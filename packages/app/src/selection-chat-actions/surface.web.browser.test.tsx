@@ -7,6 +7,11 @@ import { I18nextProvider } from "react-i18next";
 import { i18n } from "@/i18n/i18next";
 import { APP_SETTINGS_QUERY_KEY, DEFAULT_CLIENT_SETTINGS } from "@/hooks/use-settings/storage";
 import { SelectionChatActionsSurface } from "./surface.web";
+import {
+  FOREIGN_SELECTION_EVENT,
+  type ForeignSelectionDetail,
+  type ForeignSelectionRect,
+} from "./foreign-selection";
 import { useExplainStore } from "./explain-store";
 import type { SelectionChatActions } from "./use-selection-chat-actions";
 
@@ -97,6 +102,23 @@ function stubActions() {
     explain: vi.fn(async (_selection: string, _source: string) => {}),
     quote: vi.fn((_selection: string) => {}),
   } satisfies SelectionChatActions;
+}
+
+// A relayed selection as the preview frame's host side dispatches it: a fixed in-viewport rect
+// and an anchor that keeps reporting it (or stops, to stand the toolbar down).
+const RELAYED_RECT: ForeignSelectionRect = { top: 40, left: 16, width: 120, height: 14 };
+
+function relaySelection(element: Element, detail: ForeignSelectionDetail) {
+  element.dispatchEvent(
+    new CustomEvent<ForeignSelectionDetail>(FOREIGN_SELECTION_EVENT, { bubbles: true, detail }),
+  );
+}
+
+function relayedSelectionDetail(
+  text: string,
+  anchor: (() => ForeignSelectionRect | null) | null = () => RELAYED_RECT,
+): ForeignSelectionDetail {
+  return { capture: { text, rect: RELAYED_RECT }, anchor };
 }
 
 describe("SelectionChatActionsSurface", () => {
@@ -192,6 +214,69 @@ describe("SelectionChatActionsSurface", () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
     // The selection never left the viewport, so the menu re-anchored and stayed.
     expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(1);
+  });
+
+  it("offers the actions on a selection relayed from a preview frame and quotes its text", async () => {
+    const actions = stubActions();
+    mountSurface(actions);
+    const selectable = await selectableParagraph();
+    relaySelection(selectable, relayedSelectionDetail("relayed words"));
+
+    // The same anti-nuisance delay governs a relayed selection.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+    await vi.waitFor(() => {
+      const menu = document.querySelector<HTMLElement>('[data-menu-surface="true"]');
+      if (!menu) throw new Error("menu has not opened for the relayed selection");
+      return menu;
+    });
+
+    await page.elementLocator(await menuItem("selection-actions-quote")).click();
+    expect(actions.quote).toHaveBeenCalledWith("relayed words");
+  });
+
+  it("stands a relayed selection's toolbar down when the frame clears it", async () => {
+    mountSurface(stubActions());
+    const selectable = await selectableParagraph();
+    relaySelection(selectable, relayedSelectionDetail("relayed words"));
+    await vi.waitFor(() => {
+      if (!document.querySelector('[data-menu-surface="true"]'))
+        throw new Error("menu has not opened");
+    });
+
+    relaySelection(selectable, { capture: null, anchor: null });
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+    });
+  });
+
+  it("offers nothing on a relayed selection when the toolbar is off or its anchor is gone", async () => {
+    mountSurface(stubActions(), { selectionToolbarEnabled: false });
+    const disabled = await selectableParagraph();
+    relaySelection(disabled, relayedSelectionDetail("relayed words"));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
+
+    root!.unmount();
+    root = createRoot(container!);
+    const queryClient = new QueryClient();
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <SelectionChatActionsSurface actions={stubActions()} sourceLabel="notes.md">
+            <p data-testid="selectable">hello selection</p>
+          </SelectionChatActionsSurface>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    // An anchor whose selection is gone (scrolled out, released) opens nothing.
+    const gone = await selectableParagraph();
+    relaySelection(
+      gone,
+      relayedSelectionDetail("vanished words", () => null),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(document.querySelectorAll('[data-menu-surface="true"]').length).toBe(0);
   });
 
   it("fills its pane when given the flex style, so the chat stream keeps the full width", async () => {

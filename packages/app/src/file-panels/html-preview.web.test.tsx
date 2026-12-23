@@ -3,6 +3,7 @@
 import { render, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FileHtmlPreview } from "./html-preview.web";
+import { PREVIEW_SELECTION_MESSAGE_TYPE } from "./html-preview-selection-bridge";
 
 describe("FileHtmlPreview on web", () => {
   it("loads a changed document in a new frame", () => {
@@ -14,6 +15,20 @@ describe("FileHtmlPreview on web", () => {
 
     expect(changedFrame).not.toBe(firstFrame);
     expect(decodeURIComponent(changedFrame.getAttribute("src") ?? "")).toContain("Changed plan");
+  });
+
+  it("injects the selection bridge before the document, under the unchanged preview policy", () => {
+    const view = render(<FileHtmlPreview html="<h1>Plan</h1>" testID="preview" />);
+    const src = decodeURIComponent(
+      within(view.container).getByTestId("preview").getAttribute("src") ?? "",
+    );
+
+    // The bridge is head markup after the policy meta and before the document, so the frame
+    // relays selections from the moment it parses — and the policy itself is untouched.
+    const policy = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:";
+    expect(src.indexOf(policy)).toBeGreaterThanOrEqual(0);
+    expect(src.indexOf(PREVIEW_SELECTION_MESSAGE_TYPE)).toBeGreaterThan(src.indexOf(policy));
+    expect(src.indexOf(PREVIEW_SELECTION_MESSAGE_TYPE)).toBeLessThan(src.indexOf("<h1>Plan</h1>"));
   });
 
   it("reports oversized desktop previews using the encoded URL length", () => {
