@@ -3922,6 +3922,7 @@ export const ru: TranslationResources = {
       historyToday: "Сегодня",
       historyYesterday: "Вчера",
       historyEarlier: "Ранее",
+      historyYesterdayAt: "Вчера {{time}}",
       working: "Объясняю…",
       stop: "Остановить",
       failed: "Не удалось объяснить",

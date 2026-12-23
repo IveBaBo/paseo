@@ -550,6 +550,7 @@ describe("ExplainDialog", () => {
   it("groups history by day, leads each row with the selection, and truncates the summary", async () => {
     mountDialog();
     const now = new Date();
+    const yesterday = new Date(now.getTime() - 26 * 3_600_000);
     const twoDaysAgo = new Date(now.getTime() - 2 * 86_400_000);
     setEntries([
       {
@@ -559,6 +560,14 @@ describe("ExplainDialog", () => {
         selection: "the fibonacci spiral",
         language: "zh-en",
         explanation: "A growth pattern seen in shells.",
+      },
+      {
+        id: "entry-yesterday",
+        createdAt: yesterday.toISOString(),
+        source: "notes.md",
+        selection: "a question from yesterday",
+        language: "zh",
+        explanation: "Yesterday's answer.",
       },
       {
         id: "entry-2",
@@ -579,30 +588,49 @@ describe("ExplainDialog", () => {
 
     // The rows are grouped by day, newest group first.
     expect(panel.textContent).toContain("Today");
+    expect(panel.textContent).toContain("Yesterday");
     expect(panel.textContent).toContain("Earlier");
     expect(panel.textContent!.indexOf("Today")).toBeLessThan(panel.textContent!.indexOf("Earlier"));
 
-    // Each row leads with the selection summary; the meta line follows it.
+    // The meta clock is relative within today, names yesterday with its time, and short-dates
+    // anything older.
+    expect(panel.textContent).toContain("just now");
+    expect(panel.textContent).toContain(
+      `Yesterday ${yesterday.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`,
+    );
+    expect(panel.textContent).toContain(
+      twoDaysAgo.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+    );
+
+    // Each row leads with the selection summary; source and language follow it as one chip.
     const row = await waitForButtonText(panel, "the fibonacci spiral");
     expect(row.textContent!.indexOf("the fibonacci spiral")).toBeLessThan(
       row.textContent!.indexOf("notes.md"),
     );
-    // The summary is clamped to two lines.
+    expect(row.textContent).toContain("Chinese + English");
+    // The summary is clamped to one line (RNW expresses single-line as nowrap + ellipsis).
     const clamped = [...row.querySelectorAll("div, span")]
       .filter((element) => element.textContent?.trim() === "the fibonacci spiral")
-      .find((element) => getComputedStyle(element).webkitLineClamp === "2");
+      .find(
+        (element) =>
+          getComputedStyle(element).whiteSpace === "nowrap" &&
+          getComputedStyle(element).textOverflow === "ellipsis",
+      );
     expect(clamped).toBeTruthy();
 
-    // Hovering a row exposes its delete button; deleting removes exactly that row.
+    // The delete affordance is held back until the row is hovered, then removes exactly that row.
+    const removeButton = () =>
+      document.querySelector<HTMLElement>('[aria-label="Delete this entry"]');
+    expect(removeButton()).toBeTruthy();
+    expect(getComputedStyle(removeButton()!.parentElement!).opacity).toBe("0");
     await page.elementLocator(row).hover();
-    const remove = await vi.waitFor(() => {
-      const button = document.querySelector<HTMLElement>('[aria-label="Delete this entry"]');
-      if (!button) throw new Error("no delete button");
-      return button;
+    await vi.waitFor(() => {
+      expect(getComputedStyle(removeButton()!.parentElement!).opacity).toBe("1");
     });
-    await page.elementLocator(remove).click();
+    await page.elementLocator(removeButton()!).click();
     await vi.waitFor(() => {
       expect(useExplainStore.getState().entries).toEqual([
+        expect.objectContaining({ id: "entry-yesterday" }),
         expect.objectContaining({ id: "entry-2" }),
       ]);
     });

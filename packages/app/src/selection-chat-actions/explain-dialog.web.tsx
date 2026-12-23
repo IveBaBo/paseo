@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import type { TFunction } from "i18next";
 import {
   History,
   PanelRightClose,
@@ -19,6 +20,7 @@ import {
   Trash2,
   X,
 } from "lucide-react-native";
+import { PressHighlight } from "@/components/ui/press-highlight";
 import { ScrollView, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -28,6 +30,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { AppearanceText } from "@/appearance/text";
 import { OVERLAY_Z, getOverlayRoot } from "@/lib/overlay-root";
+import { formatAgo } from "@/usage/format";
 import type { Theme } from "@/styles/theme";
 import {
   activeExplanation,
@@ -125,40 +128,70 @@ const stylesheet = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
   },
   historyGroup: {
-    gap: theme.spacing[1],
-    marginTop: theme.spacing[3],
+    gap: theme.spacing[1.5],
+    marginTop: theme.spacing[4],
   },
+  historyGroupFirst: {
+    gap: theme.spacing[1.5],
+  },
+  // The day's name is barely there: small, muted, flush to the rows' left rail.
   historyGroupLabel: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semibold,
+    fontWeight: theme.fontWeight.medium,
+    paddingLeft: theme.spacing[0.5],
   },
-  historyRow: {
+  historyRowOpenTarget: {
     flex: 1,
+    minWidth: 0,
+    // The press target lands on a native <button>; clear its UA chrome so only the card shows.
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    textAlign: "left",
+    paddingVertical: theme.spacing[2],
+    paddingLeft: theme.spacing[3],
+    paddingRight: theme.spacing[2],
     alignItems: "flex-start",
   },
-  historyRowText: {
-    gap: theme.spacing[0.5],
+  historySummary: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    alignSelf: "stretch",
   },
   historyRowMeta: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
+    gap: theme.spacing[1.5],
+    marginTop: theme.spacing[1],
+    alignSelf: "stretch",
   },
-  languageBadge: {
-    backgroundColor: theme.colors.surface2,
-    borderRadius: theme.borderRadius.sm,
-    paddingHorizontal: theme.spacing[1],
+  historyMetaTime: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    flexShrink: 0,
+  },
+  // Source and language share one light chip rather than a line of their own.
+  historyChip: {
+    flexShrink: 1,
+    backgroundColor: theme.colors.surface1,
+    borderRadius: theme.borderRadius.full,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
+    paddingHorizontal: theme.spacing[1.5],
+    paddingVertical: 1,
   },
-  languageBadgeText: {
+  historyChipText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
   },
+  clearRow: {
+    marginTop: theme.spacing[4],
+    alignSelf: "flex-start",
+  },
   emptyState: {
-    gap: theme.spacing[1],
-    paddingVertical: theme.spacing[4],
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[8],
+    alignItems: "center",
   },
   backRow: {
     marginBottom: theme.spacing[2],
@@ -184,7 +217,7 @@ const stylesheet = StyleSheet.create((theme) => ({
 }));
 
 /** The shadow token as the CSS property the plain DOM node needs. */
-function webBoxShadow(shadow: Theme["shadow"]["md"]): string {
+function webBoxShadow(shadow: Theme["shadow"][keyof Theme["shadow"]]): string {
   return `${shadow.shadowOffset.width}px ${shadow.shadowOffset.height}px ${shadow.shadowRadius}px ${shadow.shadowColor}`;
 }
 
@@ -301,18 +334,24 @@ function historyGroups(entries: ExplainHistoryEntry[]): {
     .map((key) => ({ key, entries: buckets[key] }));
 }
 
-/** The meta line's clock: time of day within today/yesterday, date and time once older. */
-function entryTimeLabel(entry: ExplainHistoryEntry, group: HistoryGroupKey): string {
+/**
+ * The meta line's clock: within today it is relative ("3m ago"), yesterday names itself with its
+ * clock time ("Yesterday 14:22"), and anything older is a short date. The relative ladder reuses
+ * the providerUsage vocabulary, which every language already pluralizes.
+ */
+function entryTimeLabel(entry: ExplainHistoryEntry, t: TFunction): string {
   const date = new Date(entry.createdAt);
-  if (group === "earlier") {
-    return date.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (date.getTime() >= startOfToday.getTime()) {
+    return formatAgo(entry.createdAt, Date.now(), t) ?? entry.createdAt;
+  }
+  if (date.getTime() >= startOfToday.getTime() - 86_400_000) {
+    return t("selectionActions.dialog.historyYesterdayAt", {
+      time: date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
     });
   }
-  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 /**
@@ -462,6 +501,11 @@ export function ExplainDialog() {
       language,
     });
   }, []);
+
+  const formatEntryTime = useCallback(
+    (entry: ExplainHistoryEntry) => entryTimeLabel(entry, t),
+    [t],
+  );
 
   const handleWindowDragMove = useCallback((event: PointerEvent) => {
     const drag = dragRef.current;
@@ -655,6 +699,7 @@ export function ExplainDialog() {
       active={active}
       width={width}
       position={position}
+      formatEntryTime={formatEntryTime}
       onHeaderPointerDown={handleHeaderPointerDown}
       onResizePointerDown={handleResizePointerDown}
       onTogglePin={handleTogglePin}
@@ -683,6 +728,7 @@ interface ExplainDialogPanelProps {
   active: ActiveExplain | null;
   width: number;
   position: PanelPosition;
+  formatEntryTime(entry: ExplainHistoryEntry): string;
   onHeaderPointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
   onResizePointerDown(event: ReactPointerEvent<HTMLDivElement>): void;
   onTogglePin(): void;
@@ -789,6 +835,7 @@ function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {
         labels={props.labels}
         theme={theme}
         currentEntryId={props.highlightEntryId}
+        formatEntryTime={props.formatEntryTime}
         onOpenEntry={props.onOpenEntry}
         onRemoveEntry={props.onRemoveEntry}
         onClearHistory={props.onClearHistory}
@@ -809,6 +856,9 @@ function renderPanelBody(props: ExplainDialogPanelProps, theme: Theme) {
 }
 
 const ThemedExplainDialogPanel = withUnistyles(ExplainDialogPanel, (theme: Theme) => ({ theme }));
+
+const ThemedHistory = withUnistyles(History);
+const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
  * The folded panel: a thin floating strip where the panel was, holding nothing but the expand
@@ -955,11 +1005,12 @@ function ExplainDialogHistoryList(props: {
   labels: ExplainDialogLabels;
   theme: Theme;
   currentEntryId: string | null;
+  formatEntryTime(entry: ExplainHistoryEntry): string;
   onOpenEntry(id: string): void;
   onRemoveEntry(id: string): void;
   onClearHistory(): void;
 }) {
-  const { entries, labels, theme, onClearHistory } = props;
+  const { entries, labels, theme, formatEntryTime, onClearHistory } = props;
   const [confirmingClear, setConfirmingClear] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -984,18 +1035,23 @@ function ExplainDialogHistoryList(props: {
   }, [confirmingClear, onClearHistory]);
 
   const groups = useMemo(() => historyGroups(entries), [entries]);
+  const cardStyles = useMemo(() => historyCardStyles(theme), [theme]);
 
   return (
     <div style={bodyScroll(theme)}>
       {entries.length === 0 ? (
         <View style={stylesheet.emptyState}>
+          <ThemedHistory size={20} uniProps={mutedIconMapping} />
           <AppearanceText style={stylesheet.bodyText}>{labels.emptyHistory}</AppearanceText>
           <AppearanceText style={stylesheet.meta}>{labels.emptyHistoryHint}</AppearanceText>
         </View>
       ) : (
         <>
-          {groups.map((group) => (
-            <View key={group.key} style={stylesheet.historyGroup}>
+          {groups.map((group, index) => (
+            <View
+              key={group.key}
+              style={index === 0 ? stylesheet.historyGroupFirst : stylesheet.historyGroup}
+            >
               <AppearanceText style={stylesheet.historyGroupLabel}>
                 {historyGroupLabel(labels, group.key)}
               </AppearanceText>
@@ -1003,9 +1059,10 @@ function ExplainDialogHistoryList(props: {
                 <ExplainHistoryRow
                   key={entry.id}
                   entry={entry}
-                  group={group.key}
                   labels={labels}
                   current={entry.id === props.currentEntryId}
+                  formatTime={formatEntryTime}
+                  styles={cardStyles}
                   onOpen={props.onOpenEntry}
                   onRemove={props.onRemoveEntry}
                 />
@@ -1016,7 +1073,7 @@ function ExplainDialogHistoryList(props: {
             variant={confirmingClear ? "destructive" : "ghost"}
             size="sm"
             onPress={handleClearHistory}
-            style={stylesheet.historyGroup}
+            style={stylesheet.clearRow}
           >
             {confirmingClear ? labels.clearHistoryConfirm : labels.clearHistory}
           </Button>
@@ -1039,45 +1096,57 @@ function explainLanguageLabel(labels: ExplainDialogLabels, language: ExplainLang
   return labels.languageZhEn;
 }
 
-/** One history row: the selection asked about up front, when, where and in which language below. */
+/** One history row, in the shape of the ChatGPT/Claude history sidebars: a quiet card whose one
+ * line of summary is the whole point, meta shrunk to a relative time and a single source/language
+ * chip, the delete affordance held back until hover, and the entry being read marked by a thin
+ * accent bar rather than a tinted row.
+ */
 function ExplainHistoryRow(props: {
   entry: ExplainHistoryEntry;
-  group: HistoryGroupKey;
   labels: ExplainDialogLabels;
   current: boolean;
+  formatTime(entry: ExplainHistoryEntry): string;
+  styles: ReturnType<typeof historyCardStyles>;
   onOpen(id: string): void;
   onRemove(id: string): void;
 }) {
-  const { entry, group, labels, current, onOpen, onRemove } = props;
+  const { entry, labels, current, formatTime, styles, onOpen, onRemove } = props;
   const [hovered, setHovered] = useState(false);
   const handleOpen = useCallback(() => onOpen(entry.id), [entry.id, onOpen]);
   const handleRemove = useCallback(() => onRemove(entry.id), [entry.id, onRemove]);
   const handleHoverIn = useCallback(() => setHovered(true), []);
   const handleHoverOut = useCallback(() => setHovered(false), []);
   return (
-    <div style={HISTORY_ROW_OUTER} onMouseEnter={handleHoverIn} onMouseLeave={handleHoverOut}>
-      <Button
-        variant={current || hovered ? "secondary" : "ghost"}
+    // A plain DOM node: the card's hover lift and the row's hit target are web-only concerns,
+    // and the hover tracker stays a plain element per docs/hover.md, with the press on its own
+    // inner Pressable.
+    <div
+      style={hovered ? styles.cardHovered : styles.card}
+      onPointerEnter={handleHoverIn}
+      onPointerLeave={handleHoverOut}
+      data-history-entry={entry.id}
+    >
+      {current ? <span style={styles.currentBar} aria-hidden="true" /> : null}
+      <PressHighlight
+        accessibilityRole="button"
         onPress={handleOpen}
-        style={stylesheet.historyRow}
+        style={stylesheet.historyRowOpenTarget}
       >
-        <View style={stylesheet.historyRowText}>
-          <AppearanceText style={stylesheet.bodyText} numberOfLines={2}>
-            {entry.selection}
+        <AppearanceText style={stylesheet.historySummary} numberOfLines={1}>
+          {entry.selection}
+        </AppearanceText>
+        <View style={stylesheet.historyRowMeta}>
+          <AppearanceText style={stylesheet.historyMetaTime} numberOfLines={1}>
+            {formatTime(entry)}
           </AppearanceText>
-          <View style={stylesheet.historyRowMeta}>
-            <AppearanceText style={stylesheet.meta} numberOfLines={1}>
-              {entryTimeLabel(entry, group)} · {entry.source}
+          <View style={stylesheet.historyChip}>
+            <AppearanceText style={stylesheet.historyChipText} numberOfLines={1}>
+              {entry.source} · {explainLanguageLabel(labels, entry.language)}
             </AppearanceText>
-            <View style={stylesheet.languageBadge}>
-              <AppearanceText style={stylesheet.languageBadgeText}>
-                {explainLanguageLabel(labels, entry.language)}
-              </AppearanceText>
-            </View>
           </View>
         </View>
-      </Button>
-      {hovered ? (
+      </PressHighlight>
+      <span style={hovered ? styles.removeVisible : styles.removeHidden}>
         <Button
           variant="ghost"
           size="sm"
@@ -1085,13 +1154,59 @@ function ExplainHistoryRow(props: {
           onPress={handleRemove}
           leftIcon={Trash2}
         />
-      ) : null}
+      </span>
     </div>
   );
 }
 
-/** A plain DOM node for the row wrapper: hover events are web-only and not in the View vocabulary. */
-const HISTORY_ROW_OUTER: CSSProperties = { display: "flex", alignItems: "flex-start", gap: 4 };
+/** The current-entry marker: a hair of accent at the card's left edge. */
+const HISTORY_CURRENT_BAR_WIDTH_PX = 2.5;
+/** The hover lift: one pixel, enough to feel without jumping. */
+const HISTORY_HOVER_LIFT_PX = 1;
+/** The card settles into its hover state rather than snapping. */
+const HISTORY_CARD_TRANSITION =
+  "transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease";
+
+/**
+ * The row card's DOM frame. The delete slot is always mounted and only faded, per docs/hover.md:
+ * mounting it on hover would reflow the summary under the cursor, and its fixed footprint keeps
+ * every row's left edge on the same rail whether or not the pointer is on it.
+ */
+function historyCardStyles(theme: Theme) {
+  const card = {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: theme.spacing[0.5],
+    backgroundColor: theme.colors.surface2,
+    borderRadius: theme.borderRadius.lg,
+    borderWidth: theme.borderWidth[1],
+    borderColor: "transparent",
+    overflow: "hidden",
+    transition: HISTORY_CARD_TRANSITION,
+  } satisfies CSSProperties;
+  return {
+    card,
+    cardHovered: {
+      ...card,
+      transform: `translateY(-${HISTORY_HOVER_LIFT_PX}px)`,
+      boxShadow: webBoxShadow(theme.shadow.sm),
+      borderColor: theme.colors.borderAccent,
+    } satisfies CSSProperties,
+    /** The thin bar marking the entry being read; the card itself is never tinted. */
+    currentBar: {
+      position: "absolute",
+      left: 0,
+      top: theme.spacing[1],
+      bottom: theme.spacing[1],
+      width: HISTORY_CURRENT_BAR_WIDTH_PX,
+      borderRadius: theme.borderRadius.full,
+      backgroundColor: theme.colors.accent,
+    } satisfies CSSProperties,
+    removeHidden: { opacity: 0, pointerEvents: "none" } satisfies CSSProperties,
+    removeVisible: { opacity: 1 } satisfies CSSProperties,
+  };
+}
 
 function ExplainDialogEntryBody(props: {
   entry: ExplainHistoryEntry;

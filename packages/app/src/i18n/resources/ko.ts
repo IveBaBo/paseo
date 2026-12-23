@@ -3877,6 +3877,7 @@ export const ko: TranslationResources = {
       historyToday: "오늘",
       historyYesterday: "어제",
       historyEarlier: "그 이전",
+      historyYesterdayAt: "어제 {{time}}",
       working: "설명 중…",
       stop: "중지",
       failed: "설명 실패",

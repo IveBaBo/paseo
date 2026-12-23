@@ -3927,6 +3927,7 @@ export const es: TranslationResources = {
       historyToday: "Hoy",
       historyYesterday: "Ayer",
       historyEarlier: "Anteriores",
+      historyYesterdayAt: "Ayer {{time}}",
       working: "Explicando…",
       stop: "Detener",
       failed: "La explicación falló",

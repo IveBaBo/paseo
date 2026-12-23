@@ -4010,6 +4010,7 @@ export const en = {
       historyToday: "Today",
       historyYesterday: "Yesterday",
       historyEarlier: "Earlier",
+      historyYesterdayAt: "Yesterday {{time}}",
       working: "Explaining…",
       stop: "Stop",
       failed: "Explanation failed",

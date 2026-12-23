@@ -3887,6 +3887,7 @@ export const ar: TranslationResources = {
       historyToday: "اليوم",
       historyYesterday: "أمس",
       historyEarlier: "أقدم",
+      historyYesterdayAt: "أمس {{time}}",
       working: "جارٍ الشرح…",
       stop: "إيقاف",
       failed: "فشل الشرح",

@@ -3803,6 +3803,7 @@ export const zhCN: TranslationResources = {
       historyToday: "今天",
       historyYesterday: "昨天",
       historyEarlier: "更早",
+      historyYesterdayAt: "昨天 {{time}}",
       working: "讲解中…",
       stop: "停止",
       failed: "讲解失败",

@@ -3907,6 +3907,7 @@ export const ptBR: TranslationResources = {
       historyToday: "Hoje",
       historyYesterday: "Ontem",
       historyEarlier: "Anteriores",
+      historyYesterdayAt: "Ontem {{time}}",
       working: "Explicando…",
       stop: "Parar",
       failed: "A explicação falhou",

@@ -3893,6 +3893,7 @@ export const ja: TranslationResources = {
       historyToday: "今日",
       historyYesterday: "昨日",
       historyEarlier: "それより前",
+      historyYesterdayAt: "昨日 {{time}}",
       working: "解説中…",
       stop: "停止",
       failed: "解説に失敗しました",
